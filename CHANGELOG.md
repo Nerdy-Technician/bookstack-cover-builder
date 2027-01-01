@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.3
+
+- Covers page: the selection checkbox now sits beside each name instead of on the cover, so it never hides
+  badges or text in a cover's corners.
+
 ## 1.4.2
 
 - Covers page: bigger tiles so detailed covers stay readable, the selection checkbox moved to the top-right

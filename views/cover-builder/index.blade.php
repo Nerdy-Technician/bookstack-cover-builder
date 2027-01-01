@@ -105,11 +105,12 @@
     .cbldx-meta { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .8rem; }
     .cbldx-meta a { color: var(--color-text-muted, #888); text-decoration: underline; text-decoration-color: rgba(127,127,127,.4); text-underline-offset: 2px; }
     .cbldx-meta a:hover { color: var(--color-primary); }
-    /* selection checkbox: top-right on a solid chip, only when hovering, selecting, or on touch screens */
-    .cbldx-pickwrap { position: absolute; top: .5rem; inset-inline-end: .5rem; z-index: 3; display: flex; align-items: center; justify-content: center;
-        width: 1.9rem; height: 1.9rem; border-radius: 6px; background: rgba(15,17,23,.78); box-shadow: 0 1px 4px rgba(0,0,0,.35);
-        opacity: 0; transition: opacity .15s; cursor: pointer; margin: 0; }
-    .cbldx-pick { width: 1.05rem; height: 1.05rem; margin: 0; cursor: pointer; accent-color: var(--color-primary); }
+    /* selection checkbox sits beside the name, never on the cover: faint until hovered or selecting */
+    .cbldx-title { display: flex; align-items: center; gap: .5rem; min-width: 0; margin-top: .15rem; }
+    .cbldx-title .cbldx-name { margin-top: 0; color: inherit; text-decoration: none; }
+    .cbldx-title .cbldx-name:hover { color: var(--color-primary); }
+    .cbldx-pickwrap { flex: none; display: inline-flex; margin: 0; opacity: .3; transition: opacity .15s; cursor: pointer; }
+    .cbldx-pick { width: 1rem; height: 1rem; margin: 0; cursor: pointer; accent-color: var(--color-primary); }
     .cbldx-item:hover .cbldx-pickwrap, .cbldx-item.sel .cbldx-pickwrap, .cbldx-pickwrap:focus-within, [data-covers].selecting .cbldx-pickwrap { opacity: 1; }
     @media (hover: none) { .cbldx-pickwrap { opacity: 1; } .cbldx-act { display: none; } }
     @media (prefers-reduced-motion: reduce) { .cbldx-act, .cbldx-pickwrap { transition: none; } }
@@ -152,8 +153,11 @@
         var pick = el('input', { type: 'checkbox', class: 'cbldx-pick', 'aria-label': 'Select ' + r.name });
         pick.checked = !!picked[r.id];
         var item = el('div', { class: 'cbldx-item' + (picked[r.id] ? ' sel' : '') }, [
-            el('label', { class: 'cbldx-pickwrap', title: 'Select' }, [pick]),
-            el('a', { href: href, title: (r.cover ? 'Redesign' : 'Design') + ' the cover for ' + r.name }, [box, el('span', { class: 'cbldx-name', text: r.name })]),
+            el('a', { href: href, title: (r.cover ? 'Redesign' : 'Design') + ' the cover for ' + r.name }, [box]),
+            el('div', { class: 'cbldx-title' }, [
+                el('label', { class: 'cbldx-pickwrap', title: 'Select to design several at once' }, [pick]),
+                el('a', { class: 'cbldx-name', href: href, text: r.name })
+            ]),
             el('span', { class: 'cbldx-meta' }, [
                 el('span', { class: 'text-muted', text: r.updated ? 'Updated ' + ago(r.updated) : '' }),
                 el('a', { href: r.url, text: type === 'book' ? 'Open book' : 'Open shelf' })
