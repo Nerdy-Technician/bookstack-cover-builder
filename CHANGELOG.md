@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.1
+
+- **Previews match BookStack**: the book card, list view and phone list previews now use BookStack's real sizes
+  and crops (book cards show a wide 340×140 strip, lists 140×76, phones 80×76), with a roomier layout.
+- **Show what's visible** replaces the square guide: it shades what book cards cut off and outlines the area
+  phone lists show. Snapping uses the same edges.
+- Built-in starting layouts sit inside the visible area.
+
 ## 1.4.0
 
 - **Emoji are now an icon library**: all ~1,900 emoji, searchable by name and keyword, with categories and

@@ -40,21 +40,44 @@
                     <canvas width="1024" height="512" data-overlay class="cbld-overlay" tabindex="0" aria-label="Cover editor: click to select, drag to move"></canvas>
                 </div>
                 <div class="cbld-stage-tools">
-                    <label class="cbld-check"><input type="checkbox" data-opt="crop"> Show square thumbnail area</label>
+                    <label class="cbld-check" title="Book cards cut off the top and bottom; phone lists show a near-square middle"><input type="checkbox" data-opt="crop"> Show what's visible in BookStack</label>
                     <label class="cbld-check"><input type="checkbox" data-opt="snap" checked> Snap to guides</label>
                     <span class="text-small text-muted cbld-hint">Drag to move, or drag a box to select several. Double-click text to edit it.</span>
                 </div>
             </div>
 
-            <div class="cbld-previews card" aria-label="How the cover will look">
-                <div class="cbld-preview-card">
-                    <canvas width="480" height="240" data-preview="card" aria-hidden="true"></canvas>
-                    <div class="cbld-preview-body"><strong>{{ $entity->name }}</strong><span></span><span></span></div>
-                    <span class="text-small text-muted">Book card</span>
+            <div class="cbld-previews card" aria-label="How the cover will look in BookStack">
+                <div class="cbld-panel-head">
+                    <h2 class="list-heading">How it looks in BookStack</h2>
+                    <span class="text-small text-muted">Real sizes and crops</span>
                 </div>
-                <div class="cbld-preview-list">
-                    <div class="cbld-preview-row"><canvas width="128" height="128" data-preview="square" aria-hidden="true"></canvas><span><strong>{{ $entity->name }}</strong><span></span></span></div>
-                    <span class="text-small text-muted">List thumbnail (square crop)</span>
+                <div class="cbld-preview-grid">
+                    <figure class="cbld-pv">
+                        <div class="cbld-pv-card">
+                            <canvas width="680" height="280" data-preview="card" aria-hidden="true"></canvas>
+                            <div class="cbld-pv-card-body">
+                                <strong>{{ $entity->name }}</strong>
+                                <span class="cbld-pv-line"></span><span class="cbld-pv-line short"></span>
+                            </div>
+                        </div>
+                        <figcaption>Book card</figcaption>
+                    </figure>
+                    <div class="cbld-pv-stack">
+                        <figure class="cbld-pv">
+                            <div class="cbld-pv-row">
+                                <canvas width="280" height="152" data-preview="list" aria-hidden="true"></canvas>
+                                <div><strong>{{ $entity->name }}</strong><span class="cbld-pv-line"></span><span class="cbld-pv-line short"></span></div>
+                            </div>
+                            <figcaption>List view</figcaption>
+                        </figure>
+                        <figure class="cbld-pv">
+                            <div class="cbld-pv-row cbld-pv-phone">
+                                <canvas width="160" height="152" data-preview="phone" aria-hidden="true"></canvas>
+                                <div><strong>{{ $entity->name }}</strong><span class="cbld-pv-line"></span></div>
+                            </div>
+                            <figcaption>List view on a phone</figcaption>
+                        </figure>
+                    </div>
                 </div>
             </div>
 
@@ -72,7 +95,7 @@
 
             <div class="cbld-current text-small text-muted">
                 <div>Current cover @if($cover)<img src="{{ $cover }}" alt="Current cover" data-current>@else<span class="cbld-none" data-current>None</span>@endif</div>
-                <p>Saved at 512×256. Book lists show a square crop of the middle, so keep key details central.</p>
+                <p>Saved at 512×256. Book cards trim the top and bottom, and phone lists show a near-square middle, so keep key details central. Tick "Show what's visible" to see the safe area.</p>
             </div>
         </div>
 

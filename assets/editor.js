@@ -198,14 +198,14 @@
         { name: 'Icon', make: function () { return { bg: defaultBg(), layers: [newEmoji(ICON, { w: 240, h: 240 })] }; } },
         { name: 'Icon and title', make: function () {
             return { bg: defaultBg(), layers: [
-                newShape('roundrect', { x: W / 2, y: 180, w: 190, h: 190, radius: 42, name: 'Backing' }),
-                newEmoji(ICON, { x: W / 2, y: 180, w: 130, h: 130 }),
-                newText('{name}', { y: 375, size: 64 })] };
+                newShape('roundrect', { x: W / 2, y: 195, w: 170, h: 170, radius: 38, name: 'Backing' }),
+                newEmoji(ICON, { x: W / 2, y: 195, w: 116, h: 116 }),
+                newText('{name}', { y: 358, size: 58 })] };
         } },
         { name: 'Side by side', make: function () {
             return { bg: Object.assign(defaultBg(), { pattern: 'circuit' }), layers: [
-                newShape('circle', { x: 250, y: H / 2, w: 300, h: 300, fill: '#ffffff', fillAlpha: 100, name: 'Circle' }),
-                newEmoji(ICON, { x: 250, y: H / 2, w: 190, h: 190 }),
+                newShape('circle', { x: 270, y: H / 2, w: 260, h: 260, fill: '#ffffff', fillAlpha: 100, name: 'Circle' }),
+                newEmoji(ICON, { x: 270, y: H / 2, w: 165, h: 165 }),
                 newText('{name}', { x: 700, y: 228, w: 560, align: 'left', size: 70 }),
                 newText('Homelab documentation', { x: 700, y: 310, w: 560, align: 'left', size: 30, weight: 400, name: 'Subtitle' })] };
         } },
@@ -557,16 +557,23 @@
         requestAnimationFrame(function () { rafPending = false; renderTo(ctx, state); drawOverlay(); updatePreviews(); });
     }
 
-    // How the cover will look in BookStack: a book card (2:1) and the square list thumbnail
+    // The part of the cover BookStack shows in a box of the given aspect ratio (background-size: cover, centred)
+    function coverCrop(ratio) {
+        var w = W, h = W / ratio;
+        if (h > H) { h = H; w = H * ratio; }
+        return { x: (W - w) / 2, y: (H - h) / 2, w: w, h: h };
+    }
+    var CROPS = { card: 340 / 140, list: 140 / 76, phone: 80 / 76 };
+    // How the cover will look in BookStack, at the real sizes and crops
     var previewTimer = null;
     function updatePreviews() {
         clearTimeout(previewTimer);
         previewTimer = setTimeout(function () {
             $$('[data-preview]').forEach(function (pc) {
-                var p2 = pc.getContext('2d'), kind = pc.dataset.preview;
+                // crop like BookStack's background-size: cover, centred
+                var p2 = pc.getContext('2d'), cr = coverCrop(pc.width / pc.height);
                 p2.clearRect(0, 0, pc.width, pc.height);
-                if (kind === 'square') p2.drawImage(canvas, (W - H) / 2, 0, H, H, 0, 0, pc.width, pc.height);
-                else p2.drawImage(canvas, 0, 0, W, H, 0, 0, pc.width, pc.height);
+                p2.drawImage(canvas, cr.x, cr.y, cr.w, cr.h, 0, 0, pc.width, pc.height);
             });
         }, 120);
     }
@@ -592,10 +599,16 @@
         octx.clearRect(0, 0, W, H);
         var u = px();
         if (opts.crop) {
-            octx.fillStyle = 'rgba(0,0,0,.45)';
-            octx.fillRect(0, 0, W / 4, H); octx.fillRect(W * 3 / 4, 0, W / 4, H);
-            octx.setLineDash([8 * u, 6 * u]); octx.strokeStyle = 'rgba(255,255,255,.9)'; octx.lineWidth = 2 * u;
-            octx.strokeRect(W / 4, 1, W / 2, H - 2); octx.setLineDash([]);
+            // shade what book cards cut off, outline the phone list's near-square middle
+            var card = coverCrop(CROPS.card), phone = coverCrop(CROPS.phone);
+            octx.fillStyle = 'rgba(0,0,0,.5)';
+            octx.fillRect(0, 0, W, card.y); octx.fillRect(0, card.y + card.h, W, H - card.y - card.h);
+            octx.setLineDash([8 * u, 6 * u]); octx.lineWidth = 2 * u;
+            octx.strokeStyle = 'rgba(255,255,255,.9)'; octx.strokeRect(phone.x, phone.y + 1, phone.w, phone.h - 2);
+            octx.setLineDash([]);
+            octx.font = (12 * u) + 'px system-ui, sans-serif'; octx.fillStyle = 'rgba(255,255,255,.95)'; octx.textBaseline = 'top';
+            octx.fillText('Hidden on book cards', 10 * u, 8 * u);
+            octx.fillText('Phone list shows this area', phone.x + 8 * u, card.y + 8 * u);
         }
         guides.forEach(function (g) {
             octx.strokeStyle = '#ff3ea5'; octx.lineWidth = 1.5 * u; octx.beginPath();
@@ -670,7 +683,8 @@
     // area and other layers' edges and centres. Returns the adjustment and the guides to draw.
     function snapBox(b, skip) {
         var t = 8 * px(), M = 40;
-        var xs = [M, W / 4, W / 2, W * 3 / 4, W - M], ys = [M, H / 2, H - M];
+        var ph = coverCrop(CROPS.phone), cd = coverCrop(CROPS.card);
+        var xs = [M, ph.x, W / 2, ph.x + ph.w, W - M], ys = [M, cd.y, H / 2, cd.y + cd.h, H - M];
         state.layers.forEach(function (o) {
             if (skip.indexOf(o) > -1 || o.hidden) return;
             var ob = bounds(o);

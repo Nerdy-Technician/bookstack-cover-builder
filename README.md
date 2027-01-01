@@ -44,7 +44,8 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
   Ctrl+A. Press ? in the editor for the full list.
 - **Save as cover** through BookStack's own cover handling (it appears in the audit log like any edit),
   or **Download PNG**.
-- A preview of the square crop BookStack uses in book lists, so key details stay visible.
+- Previews at BookStack's real sizes and crops (book card, list and phone list), plus a guide showing what
+  each one hides, so key details stay visible.
 
 ## Requirements
 
@@ -69,13 +70,13 @@ in the LinuxServer.io image).
 ### 2. Install the module
 
 ```bash
-php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.0.zip
+php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.1.zip
 ```
 
 With Docker, run it inside the container, for example:
 
 ```bash
-docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.0.zip
+docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.1.zip
 ```
 
 Or copy this repository's files into `themes/<your theme>/modules/cover-builder/` by hand.
