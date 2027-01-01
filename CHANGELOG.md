@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+- **Emoji are now an icon library**: all ~1,900 emoji, searchable by name and keyword, with categories and
+  skin tones. Click as many as you like; each becomes its own layer (or replaces the selected emoji).
+- **Emoji styles**: draw emoji as Twemoji or OpenMoji images so covers look the same on every computer,
+  or use the system emoji font.
+- **Backgrounds**:
+  - New styles: conic and mesh gradients, and a third colour for gradients.
+  - 12 new patterns: plus signs, stripes, zigzag, hexagons, triangles, isometric, topographic, rings,
+    sunburst, sparkles, confetti and emoji wallpaper.
+  - Pattern colour (automatic, white, black or custom) and scale.
+  - Overlays: bottom shade for readable text, vignette and grain.
+  - 24 colour presets (up from 12), now with three colours each, and a **Surprise me** button.
+
 ## 1.3.0
 
 - **Covers page rebuilt**: coverage summary for books and shelves, search, filter (with/without a cover),

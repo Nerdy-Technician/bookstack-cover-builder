@@ -20,6 +20,8 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
   3,200 [selfh.st Icons](https://github.com/selfhst/icons) (with light/dark variants) and 3,500 brand logos from
   [Simple Icons](https://simpleicons.org/) in each brand's colour. Search one library or all of them, or browse
   every icon A to Z. Recently used icons and icons matching the book's name and tags are shown first.
+- **Emoji**: every emoji, searchable with categories and skin tones. Add as many as you like, drawn as
+  Twemoji, OpenMoji or your system's emoji.
 - **Logo from website**: for commercial tools no library carries, type the company's domain and BookStack
   fetches its logo. Quick picks for common IT/MSP tools.
 - **Covers page**: see which books and shelves have covers, search and filter, group by shelf, work through
@@ -30,8 +32,9 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
 - **Text**: nine fonts, weight, size, alignment, colour (or automatic contrast), letter spacing, line height,
   uppercase, outline, and a highlight box or pill.
 - **Shapes**: rectangle, rounded rectangle, circle, pill and line with fill, opacity and border.
-- **Backgrounds**: gradient, glow or solid; patterns (dots, grid, lines, waves, circuit, bubbles); one-click
-  presets including a colour generated for each shelf, so books on the same shelf can match.
+- **Backgrounds**: gradient (two or three colours), glow, conic, mesh or solid; 18 patterns from dots and
+  hexagons to topographic lines, confetti and an emoji wallpaper, with colour and scale; overlays for a
+  bottom shade, vignette and grain; 24 presets plus a colour for each shelf, and a Surprise me button.
 - **Templates**: six built-in starting layouts, plus shared templates anyone with edit rights can save and
   reuse. Text containing `{name}` becomes each book's name.
 - **Use a design on other books or shelves**: tick the ones you want (same-shelf books are listed first) and
@@ -66,13 +69,13 @@ in the LinuxServer.io image).
 ### 2. Install the module
 
 ```bash
-php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.3.0.zip
+php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.0.zip
 ```
 
 With Docker, run it inside the container, for example:
 
 ```bash
-docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.3.0.zip
+docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.4.0.zip
 ```
 
 Or copy this repository's files into `themes/<your theme>/modules/cover-builder/` by hand.
@@ -119,6 +122,9 @@ Delete `themes/<your theme>/cover-builder-data/` as well to remove shared templa
 - Icons: [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) by homarr-labs,
   [selfh.st Icons](https://github.com/selfhst/icons) and [Simple Icons](https://simpleicons.org/).
   Check their licences for how you may use them.
+- Emoji: names and keywords from [Emojibase](https://emojibase.dev/) (MIT). Images from
+  [Twemoji](https://github.com/jdecked/twemoji) (graphics CC BY 4.0) and [OpenMoji](https://openmoji.org/)
+  (CC BY-SA 4.0).
 - Fonts: [Google Fonts](https://fonts.google.com/).
 
 ## Licence

@@ -88,7 +88,7 @@
                 <div class="cbld-add-row">
                     <button type="button" class="button outline" data-add="text">Text</button>
                     <button type="button" class="button outline" data-add="shape">Shape</button>
-                    <button type="button" class="button outline" data-add="emoji">Emoji</button>
+                    <button type="button" class="button outline" data-add="emoji">Emoji…</button>
                     <label class="button outline cbld-file">Upload image<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" data-upload="layer"></label>
                 </div>
                 <h3 class="cbld-sub">Icons and logos</h3>
@@ -97,6 +97,7 @@
                     <button type="button" data-lib="dashboard">Dashboard Icons</button>
                     <button type="button" data-lib="selfhst">selfh.st Icons</button>
                     <button type="button" data-lib="simple">Brands</button>
+                    <button type="button" data-lib="emoji">Emoji</button>
                     <button type="button" data-lib="logo">Logo from website</button>
                 </div>
                 <div class="cbld-logo" data-logo-panel hidden>
@@ -106,6 +107,22 @@
                     </form>
                     <p class="text-small text-muted mb-xs">For commercial tools that aren't in the icon libraries. BookStack fetches the logo from the website and keeps a copy.</p>
                     <div class="cbld-chips" data-logo-picks aria-label="Common IT and MSP tools"></div>
+                </div>
+                <div class="cbld-emoji-tools" data-emoji-tools hidden>
+                    <div class="cbld-chips" data-emoji-groups aria-label="Emoji categories"></div>
+                    <div class="cbld-emoji-opts">
+                        <label>Skin tone
+                            <select data-skin>
+                                <option value="0">Default</option><option value="1">Light</option><option value="2">Medium-light</option>
+                                <option value="3">Medium</option><option value="4">Medium-dark</option><option value="5">Dark</option>
+                            </select>
+                        </label>
+                        <label>Style
+                            <select data-emoji-style>
+                                <option value="twemoji">Twemoji</option><option value="openmoji">OpenMoji</option><option value="system">System</option>
+                            </select>
+                        </label>
+                    </div>
                 </div>
                 <div class="cbld-search" data-lib-search>
                     <input type="search" data-query placeholder="Search, e.g. proxmox, jellyfin, traefik" aria-label="Search icons">
@@ -127,8 +144,14 @@
             </section>
 
             <section class="card cbld-panel" data-panel="bg" hidden>
+                <div class="cbld-bg-head">
+                    <h3 class="cbld-sub mt-none mb-none">Colours</h3>
+                    <button type="button" class="button outline" data-act="bg-random" title="Random palette, style and pattern">Surprise me</button>
+                </div>
                 <div class="cbld-swatches" data-presets aria-label="Colour presets"></div>
                 <div class="cbld-fields" data-bg-fields></div>
+                <h3 class="cbld-sub">Overlays</h3>
+                <div class="cbld-fields" data-bg-overlay-fields></div>
                 <h3 class="cbld-sub">Photo</h3>
                 <div class="cbld-add-row">
                     <label class="button outline cbld-file">Choose photo<input type="file" accept="image/png,image/jpeg,image/webp" data-upload="bg"></label>

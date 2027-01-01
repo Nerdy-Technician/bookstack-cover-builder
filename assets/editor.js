@@ -103,8 +103,9 @@
        State, persistence, history
        ===================================================================== */
     function defaultBg() {
-        return { style: 'linear', c1: hsl2hex(CFG.hue, 55, 46), c2: hsl2hex((CFG.hue + 40) % 360, 60, 28), angle: 135,
-                 pattern: 'dots', patternAlpha: 10, image: null, imageDim: 35, imageBlur: 0 };
+        return { style: 'linear', c1: hsl2hex(CFG.hue, 55, 46), c2: hsl2hex((CFG.hue + 40) % 360, 60, 28), c3: hsl2hex((CFG.hue + 200) % 360, 70, 55),
+                 stops: 2, angle: 135, pattern: 'dots', patternAlpha: 10, patternColor: 'auto', patternCustom: '#ffffff', patternScale: 100,
+                 patternEmoji: CFG.emoji || '📚', vignette: 0, grain: 0, shade: 0, image: null, imageDim: 35, imageBlur: 0 };
     }
     var state = null, selIds = [];
     var undoStack = [], redoStack = [], lastSnap = null, commitTimer = null;
@@ -168,7 +169,26 @@
         return base('shape', 'Shape', Object.assign({ shape: shape || 'roundrect', fill: '#ffffff', fillAlpha: 16, stroke: '#ffffff',
             strokeWidth: 0, radius: 28, w: 320, h: 180, shadow: false }, extra || {}));
     }
-    function newEmoji(ch, extra) { return base('emoji', 'Emoji', Object.assign({ char: ch || '📚', w: 220, h: 220 }, extra || {})); }
+    function newEmoji(ch, extra) { return base('emoji', 'Emoji', Object.assign({ char: ch || '📚', style: emojiStyle, w: 220, h: 220 }, extra || {})); }
+
+    // Emoji can be drawn as the system font, or as Twemoji/OpenMoji images so covers look the same on every computer
+    var EMOJI_STYLES = { system: 'System', twemoji: 'Twemoji', openmoji: 'OpenMoji' };
+    var emojiStyle = (function () { try { return localStorage.getItem('cbld:emoji-style') || 'twemoji'; } catch (e) { return 'twemoji'; } })();
+    function emojiCodes(ch) { return Array.from(String(ch || '')).map(function (c) { return c.codePointAt(0).toString(16); }); }
+    function emojiUrl(ch, style) {
+        var cps = emojiCodes(ch);
+        if (!cps.length) return null;
+        var zwj = cps.indexOf('200d') > -1;
+        if (style === 'twemoji') {
+            var tw = zwj ? cps : cps.filter(function (c) { return c !== 'fe0f'; });
+            return 'https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/svg/' + tw.join('-') + '.svg';
+        }
+        if (style === 'openmoji') {
+            var om = zwj ? cps : cps.filter(function (c) { return c !== 'fe0f'; });
+            return 'https://cdn.jsdelivr.net/npm/openmoji@17.0.0/color/svg/' + om.join('-').toUpperCase() + '.svg';
+        }
+        return null;
+    }
 
     /* =====================================================================
        Built-in starting layouts
@@ -217,6 +237,7 @@
         rec.img.onerror = function () {
             // SVG missing or undecodable: try the library's PNG once
             if (fallback && rec.shown !== fallback) { rec.shown = fallback; rec.img.src = fallback; }
+            else { rec.failed = true; render(); }
         };
         rec.img.src = src;
         return null;
@@ -227,9 +248,7 @@
        ===================================================================== */
     function textColour(l) {
         if (l.color && l.color !== 'auto') return l.color;
-        var b = state.bg;
-        var lum = b.image ? 0.1 : b.style === 'solid' ? luminance(b.c1) : (luminance(b.c1) + luminance(b.c2)) / 2;
-        return lum > 0.5 ? '#1f2328' : '#ffffff';
+        return bgLuma(state.bg) > 0.5 ? '#1f2328' : '#ffffff';
     }
     function seeded(seed) { return function () { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }; }
     function roundRect(c, x, y, w, h, r) {
@@ -241,21 +260,58 @@
         c.closePath();
     }
 
+    // Fill in settings older designs don't have
+    function bgv(bg, k) { var d = defaultBg(); return bg[k] === undefined ? d[k] : bg[k]; }
+    var grainTile = null;
+    function grain() {
+        if (grainTile) return grainTile;
+        grainTile = document.createElement('canvas'); grainTile.width = grainTile.height = 160;
+        var g = grainTile.getContext('2d'), img = g.createImageData(160, 160);
+        for (var i = 0; i < img.data.length; i += 4) { var v = Math.random() * 255; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+        g.putImageData(img, 0, 0);
+        return grainTile;
+    }
+    function bgLuma(bg) {
+        if (bg.image) return 0.1;
+        if (bg.style === 'solid') return luminance(bg.c1);
+        var l = luminance(bg.c1) + luminance(bg.c2), n = 2;
+        if (bgv(bg, 'stops') === 3 || bg.style === 'mesh') { l += luminance(bgv(bg, 'c3')); n = 3; }
+        return l / n;
+    }
+
     function drawBackground(c, bg) {
-        var g;
+        var three = bgv(bg, 'stops') === 3, c3 = bgv(bg, 'c3'), g;
+        var stops = function (grad) {
+            grad.addColorStop(0, bg.c1);
+            if (three) grad.addColorStop(0.5, c3);
+            grad.addColorStop(1, bg.c2);
+            return grad;
+        };
         if (bg.style === 'solid') g = bg.c1;
-        else if (bg.style === 'radial') { g = c.createRadialGradient(W / 2, H * 0.42, 20, W / 2, H / 2, W * 0.62); g.addColorStop(0, bg.c1); g.addColorStop(1, bg.c2); }
-        else {
+        else if (bg.style === 'radial') g = stops(c.createRadialGradient(W / 2, H * 0.42, 20, W / 2, H / 2, W * 0.62));
+        else if (bg.style === 'conic' && c.createConicGradient) {
+            g = c.createConicGradient((bg.angle - 90) * Math.PI / 180, W / 2, H / 2);
+            g.addColorStop(0, bg.c1); g.addColorStop(three ? 0.33 : 0.5, bg.c2); if (three) g.addColorStop(0.66, c3); g.addColorStop(1, bg.c1);
+        } else if (bg.style !== 'mesh') {
             var a = (bg.angle - 90) * Math.PI / 180, r = Math.hypot(W, H) / 2;
-            g = c.createLinearGradient(W / 2 - Math.cos(a) * r, H / 2 - Math.sin(a) * r, W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
-            g.addColorStop(0, bg.c1); g.addColorStop(1, bg.c2);
+            g = stops(c.createLinearGradient(W / 2 - Math.cos(a) * r, H / 2 - Math.sin(a) * r, W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r));
         }
-        c.fillStyle = g; c.fillRect(0, 0, W, H);
+        if (bg.style === 'mesh') {
+            // soft blobs of each colour, like a mesh gradient
+            c.fillStyle = bg.c1; c.fillRect(0, 0, W, H);
+            var rb = seeded(CFG.id * 13 + 7);
+            [[bg.c2, 0.15, 0.2], [c3, 0.85, 0.3], [bg.c2, 0.7, 0.95], [c3, 0.2, 0.9], [bg.c1, 0.5, 0.5]].forEach(function (blob) {
+                var bx = W * (blob[1] + (rb() - 0.5) * 0.2), by = H * (blob[2] + (rb() - 0.5) * 0.2), br = W * (0.35 + rb() * 0.2);
+                var rg = c.createRadialGradient(bx, by, 0, bx, by, br);
+                rg.addColorStop(0, hexA(blob[0], 0.95)); rg.addColorStop(1, hexA(blob[0], 0));
+                c.fillStyle = rg; c.fillRect(0, 0, W, H);
+            });
+        } else { c.fillStyle = g; c.fillRect(0, 0, W, H); }
 
         if (bg.image) {
             var img = getImage(bg.image);
             if (img) {
-                var s = Math.max(W / img.naturalWidth, H / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+                var s2 = Math.max(W / img.naturalWidth, H / img.naturalHeight), iw = img.naturalWidth * s2, ih = img.naturalHeight * s2;
                 c.save();
                 if (bg.imageBlur) c.filter = 'blur(' + bg.imageBlur + 'px)';
                 c.drawImage(img, (W - iw) / 2, (H - ih) / 2, iw, ih);
@@ -264,27 +320,104 @@
             }
         }
 
-        if (bg.pattern === 'none') return;
-        var light = bg.image || (bg.style === 'solid' ? luminance(bg.c1) : (luminance(bg.c1) + luminance(bg.c2)) / 2) < 0.5;
+        drawPattern(c, bg);
+
+        // Overlays: bottom shade (helps text read), vignette, grain
+        var shade = bgv(bg, 'shade'), vig = bgv(bg, 'vignette'), gr = bgv(bg, 'grain');
+        if (shade) { var sg = c.createLinearGradient(0, H * 0.35, 0, H); sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,' + shade / 100 + ')'); c.fillStyle = sg; c.fillRect(0, 0, W, H); }
+        if (vig) { var vg = c.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.62); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,' + vig / 100 + ')'); c.fillStyle = vg; c.fillRect(0, 0, W, H); }
+        if (gr) { c.save(); c.globalAlpha = gr / 100; c.globalCompositeOperation = 'overlay'; c.fillStyle = c.createPattern(grain(), 'repeat'); c.fillRect(0, 0, W, H); c.restore(); }
+    }
+
+    function drawPattern(c, bg) {
+        var p = bg.pattern;
+        if (!p || p === 'none') return;
+        var k = bgv(bg, 'patternScale') / 100, pc = bgv(bg, 'patternColor');
+        var ink = pc === 'custom' ? bgv(bg, 'patternCustom') : pc === 'dark' ? '#000000' : pc === 'light' ? '#ffffff' : (bgLuma(bg) < 0.5 ? '#ffffff' : '#000000');
+        var x, y, i, rnd = seeded(CFG.id * 7 + 3);
         c.save();
         c.globalAlpha = bg.patternAlpha / 100;
-        c.fillStyle = c.strokeStyle = light ? '#ffffff' : '#000000';
-        c.lineWidth = 2;
-        var x, y, i, rnd = seeded(CFG.id * 7 + 3);
-        if (bg.pattern === 'dots') { for (y = 16; y < H; y += 30) for (x = 16; x < W; x += 30) { c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill(); } }
-        else if (bg.pattern === 'grid') { c.beginPath(); for (x = 0; x <= W; x += 48) { c.moveTo(x, 0); c.lineTo(x, H); } for (y = 0; y <= H; y += 48) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); }
-        else if (bg.pattern === 'diagonal') { c.lineWidth = 10; c.beginPath(); for (x = -H; x < W; x += 36) { c.moveTo(x, H); c.lineTo(x + H, 0); } c.stroke(); }
-        else if (bg.pattern === 'waves') { for (y = 20; y < H + 40; y += 38) { c.beginPath(); for (x = 0; x <= W; x += 8) c.lineTo(x, y + Math.sin(x / 60 + y / 30) * 10); c.stroke(); } }
-        else if (bg.pattern === 'circuit') {
-            c.lineWidth = 3;
+        c.fillStyle = c.strokeStyle = ink;
+        c.lineWidth = 2 * Math.max(0.6, k);
+        var step;
+        if (p === 'dots') { step = 30 * k; for (y = step / 2; y < H; y += step) for (x = step / 2; x < W; x += step) { c.beginPath(); c.arc(x, y, 2.4 * k, 0, 7); c.fill(); } }
+        else if (p === 'grid') { step = 48 * k; c.beginPath(); for (x = 0; x <= W; x += step) { c.moveTo(x, 0); c.lineTo(x, H); } for (y = 0; y <= H; y += step) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); }
+        else if (p === 'diagonal') { step = 36 * k; c.lineWidth = 10 * k; c.beginPath(); for (x = -H; x < W + H; x += step) { c.moveTo(x, H); c.lineTo(x + H, 0); } c.stroke(); }
+        else if (p === 'stripes') { step = 40 * k; for (x = 0; x < W; x += step * 2) c.fillRect(x, 0, step, H); }
+        else if (p === 'waves') { step = 38 * k; for (y = 20; y < H + 40; y += step) { c.beginPath(); for (x = 0; x <= W; x += 8) c.lineTo(x, y + Math.sin(x / (60 * k) + y / 30) * 10 * k); c.stroke(); } }
+        else if (p === 'zigzag') { step = 34 * k; for (y = 0; y < H + step; y += step) { c.beginPath(); for (x = 0, i = 0; x <= W + step; x += step / 2, i++) c.lineTo(x, y + (i % 2 ? step / 3 : 0)); c.stroke(); } }
+        else if (p === 'circuit') {
+            c.lineWidth = 3 * k;
             for (i = 0; i < 46; i++) {
-                x = Math.round(rnd() * W / 32) * 32; y = Math.round(rnd() * H / 32) * 32;
-                var len = 48 + Math.round(rnd() * 4) * 32, d = rnd() > 0.5, ex = d ? x + len + 24 : x + 24, ey = d ? y + 24 : y + len + 24;
+                x = Math.round(rnd() * W / (32 * k)) * 32 * k; y = Math.round(rnd() * H / (32 * k)) * 32 * k;
+                var len = (48 + Math.round(rnd() * 4) * 32) * k, d = rnd() > 0.5, ex = d ? x + len + 24 * k : x + 24 * k, ey = d ? y + 24 * k : y + len + 24 * k;
                 c.beginPath(); c.moveTo(x, y); c.lineTo(d ? x + len : x, d ? y : y + len); c.lineTo(ex, ey); c.stroke();
-                c.beginPath(); c.arc(ex, ey, 5, 0, 7); c.fill();
+                c.beginPath(); c.arc(ex, ey, 5 * k, 0, 7); c.fill();
             }
         }
-        else if (bg.pattern === 'bubbles') { for (i = 0; i < 14; i++) { c.beginPath(); c.arc(rnd() * W, rnd() * H, 30 + rnd() * 140, 0, 7); c.fill(); } }
+        else if (p === 'hexagons') {
+            var hr = 26 * k, hw = Math.sqrt(3) * hr;
+            for (y = 0, i = 0; y < H + hr * 2; y += hr * 1.5, i++) for (x = (i % 2 ? hw / 2 : 0); x < W + hw; x += hw) {
+                c.beginPath();
+                for (var v = 0; v < 6; v++) { var an = Math.PI / 3 * v + Math.PI / 6; c.lineTo(x + hr * Math.cos(an), y + hr * Math.sin(an)); }
+                c.closePath(); c.stroke();
+            }
+        }
+        else if (p === 'triangles') {
+            var ts = 48 * k, th = ts * Math.sqrt(3) / 2;
+            for (y = 0, i = 0; y < H + th; y += th, i++) for (x = (i % 2 ? -ts / 2 : 0); x < W + ts; x += ts) {
+                c.beginPath(); c.moveTo(x, y + th); c.lineTo(x + ts / 2, y); c.lineTo(x + ts, y + th); c.closePath(); c.stroke();
+            }
+        }
+        else if (p === 'isometric') {
+            step = 40 * k; c.beginPath();
+            for (x = -H * 2; x < W + H * 2; x += step) { c.moveTo(x, 0); c.lineTo(x + H * 1.732, H); c.moveTo(x, 0); c.lineTo(x - H * 1.732, H); }
+            for (x = 0; x <= W; x += step * 0.866 * 2) { c.moveTo(x, 0); c.lineTo(x, H); }
+            c.stroke();
+        }
+        else if (p === 'plus') { step = 40 * k; var pl = 6 * k; c.beginPath(); for (y = step / 2; y < H; y += step) for (x = step / 2; x < W; x += step) { c.moveTo(x - pl, y); c.lineTo(x + pl, y); c.moveTo(x, y - pl); c.lineTo(x, y + pl); } c.stroke(); }
+        else if (p === 'rings') { step = 34 * k; for (var rr = step; rr < W * 1.2; rr += step) { c.beginPath(); c.arc(W * 0.85, H * 0.15, rr, 0, 7); c.stroke(); } }
+        else if (p === 'rays') { var n = Math.round(36 / Math.max(0.5, k)); for (i = 0; i < n; i += 2) { var a0 = i / n * Math.PI * 2, a1 = (i + 1) / n * Math.PI * 2; c.beginPath(); c.moveTo(W / 2, H / 2); c.arc(W / 2, H / 2, W, a0, a1); c.closePath(); c.fill(); } }
+        else if (p === 'topo') {
+            // contour lines around a few seeded hills
+            var hills = [[rnd() * W, rnd() * H], [rnd() * W, rnd() * H], [rnd() * W, rnd() * H]];
+            for (var lv = 1; lv < 14; lv++) {
+                hills.forEach(function (hl, hi) {
+                    c.beginPath();
+                    for (var t = 0; t <= 64; t++) {
+                        var an = t / 64 * Math.PI * 2, wob = 1 + 0.18 * Math.sin(an * 3 + hi + lv * 0.4) + 0.08 * Math.sin(an * 7 + lv);
+                        var rad = lv * 26 * k * wob;
+                        c.lineTo(hl[0] + Math.cos(an) * rad, hl[1] + Math.sin(an) * rad * 0.8);
+                    }
+                    c.closePath(); c.stroke();
+                });
+            }
+        }
+        else if (p === 'stars') {
+            for (i = 0; i < 70; i++) {
+                x = rnd() * W; y = rnd() * H; var sz = (2 + rnd() * 7) * k;
+                c.beginPath(); c.moveTo(x, y - sz); c.quadraticCurveTo(x, y, x + sz, y); c.quadraticCurveTo(x, y, x, y + sz); c.quadraticCurveTo(x, y, x - sz, y); c.quadraticCurveTo(x, y, x, y - sz); c.fill();
+            }
+        }
+        else if (p === 'confetti') {
+            var cols = [bg.c1, bg.c2, bgv(bg, 'c3'), '#ffffff'];
+            c.globalAlpha = Math.min(1, bg.patternAlpha / 100 * 2.5);
+            for (i = 0; i < 90; i++) {
+                c.save(); c.translate(rnd() * W, rnd() * H); c.rotate(rnd() * Math.PI);
+                c.fillStyle = pc === 'auto' ? cols[i % cols.length] : ink; c.fillRect(-5 * k, -2 * k, 10 * k, 4 * k); c.restore();
+            }
+        }
+        else if (p === 'bubbles') { for (i = 0; i < 14; i++) { c.beginPath(); c.arc(rnd() * W, rnd() * H, (30 + rnd() * 140) * k, 0, 7); c.fill(); } }
+        else if (p === 'emoji') {
+            // wallpaper of one emoji, offset rows, slightly tilted
+            var ch = bgv(bg, 'patternEmoji') || '📚', es = 44 * k, eurl = emojiUrl(ch, emojiStyle), eimg = eurl ? getImage(eurl) : null;
+            c.font = es + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            for (y = es / 2, i = 0; y < H + es; y += es * 1.6, i++) for (x = (i % 2 ? es * 0.9 : 0); x < W + es; x += es * 1.8) {
+                c.save(); c.translate(x, y); c.rotate(-0.2);
+                if (eimg) c.drawImage(eimg, -es / 2, -es / 2, es, es); else c.fillText(ch, 0, 0);
+                c.restore();
+            }
+        }
         c.restore();
     }
 
@@ -352,9 +485,15 @@
             }
         } else if (l.type === 'emoji') {
             shadow(24, 8, 0.3);
-            c.font = Math.round(Math.min(l.w, l.h) * 0.88) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
-            c.textAlign = 'center'; c.textBaseline = 'middle';
-            c.fillText(l.char || '📚', 0, Math.min(l.w, l.h) * 0.05);
+            var eurl = l.style && l.style !== 'system' ? emojiUrl(l.char, l.style) : null;
+            var eimg = eurl ? getImage(eurl) : null;
+            var esz = Math.min(l.w, l.h);
+            if (eimg) c.drawImage(eimg, -esz * 0.46, -esz * 0.46, esz * 0.92, esz * 0.92);
+            else { // system font: chosen, still loading, or the image set lacks this emoji
+                c.font = Math.round(esz * 0.88) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+                c.textAlign = 'center'; c.textBaseline = 'middle';
+                c.fillText(l.char || '📚', 0, esz * 0.05);
+            }
         } else if (l.type === 'shape') {
             shadow(26, 8, 0.25);
             c.fillStyle = hexA(l.fill, l.fillAlpha / 100);
@@ -1005,11 +1144,10 @@
         } else if (l.type === 'emoji') {
             var e = el('input', { type: 'text', maxlength: 16 });
             f.appendChild(field('Emoji', bind(l, 'char', e, { layers: true }), 'wide'));
-            var picks = el('div', { class: 'cbld-emoji-picks' });
-            '📚 📘 📗 📕 🖥️ 🗄️ 🌐 🔒 🛡️ 🐳 ⚙️ 🔧 🧰 📦 🚀 💾 🧠 📡 🔌 🏠 🎬 🎵 📷 🧪 ☁️ ⚡ 🧭 📝 💡 🔥 🧩 🗺️'.split(' ').forEach(function (ch) {
-                picks.appendChild(el('button', { type: 'button', text: ch, 'aria-label': 'Use ' + ch, onclick: function () { l.char = ch; e.value = ch; render(); commit(); renderLayers(); } }));
-            });
-            f.appendChild(picks);
+            if (!l.style) l.style = 'system';
+            f.appendChild(field('Style', pick(l, 'style', Object.keys(EMOJI_STYLES).map(function (k) { return [k, EMOJI_STYLES[k]]; }))));
+            f.appendChild(el('div', { class: 'cbld-field', style: 'align-self:end' }, [el('button', { type: 'button', class: 'button outline', text: 'Change emoji…',
+                onclick: function () { showTab('add'); openLib('emoji'); $('[data-query]').focus(); } })]));
         } else if (l.type === 'shape') {
             f.appendChild(field('Shape', pick(l, 'shape', [['roundrect', 'Rounded rectangle'], ['rect', 'Rectangle'], ['circle', 'Circle / ellipse'], ['pill', 'Pill'], ['line', 'Line']], rer)));
             f.appendChild(field('Fill', colour(l, 'fill')));
@@ -1098,39 +1236,81 @@
        Background panel
        ===================================================================== */
     var PRESETS = [
-        ['Midnight', '#1e2a4a', '#0b1020'], ['Ocean', '#0ea5e9', '#1e3a8a'], ['Forest', '#16a34a', '#064e3b'],
-        ['Sunset', '#f97316', '#be123c'], ['Grape', '#8b5cf6', '#4c1d95'], ['Slate', '#64748b', '#1e293b'],
-        ['Ember', '#ef4444', '#7c2d12'], ['Teal', '#14b8a6', '#134e4a'], ['Gold', '#f59e0b', '#92400e'],
-        ['Rose', '#ec4899', '#831843'], ['Snow', '#f8fafc', '#cbd5e1'], ['Graphite', '#374151', '#111827']
+        ['Midnight', '#1e2a4a', '#0b1020', '#3b4a8a'], ['Ocean', '#0ea5e9', '#1e3a8a', '#22d3ee'], ['Forest', '#16a34a', '#064e3b', '#84cc16'],
+        ['Sunset', '#f97316', '#be123c', '#facc15'], ['Grape', '#8b5cf6', '#4c1d95', '#ec4899'], ['Slate', '#64748b', '#1e293b', '#94a3b8'],
+        ['Ember', '#ef4444', '#7c2d12', '#f59e0b'], ['Teal', '#14b8a6', '#134e4a', '#5eead4'], ['Gold', '#f59e0b', '#92400e', '#fde047'],
+        ['Rose', '#ec4899', '#831843', '#f9a8d4'], ['Snow', '#f8fafc', '#cbd5e1', '#e0f2fe'], ['Graphite', '#374151', '#111827', '#6b7280'],
+        ['Aurora', '#22c55e', '#312e81', '#06b6d4'], ['Lagoon', '#06b6d4', '#0f766e', '#a5f3fc'], ['Peach', '#fdba74', '#fb7185', '#fde68a'],
+        ['Mint', '#a7f3d0', '#059669', '#ecfccb'], ['Night sky', '#0f172a', '#1e1b4b', '#6366f1'], ['Cherry', '#be123c', '#4c0519', '#fb7185'],
+        ['Steel', '#94a3b8', '#334155', '#e2e8f0'], ['Sand', '#fde68a', '#b45309', '#fef3c7'], ['Neon', '#a3e635', '#7c3aed', '#22d3ee'],
+        ['Royal', '#4338ca', '#1e1b4b', '#f59e0b'], ['Moss', '#65a30d', '#1a2e05', '#bef264'], ['Dusk', '#7c3aed', '#f97316', '#fb7185']
     ];
+    var PATTERNS = [['none', 'None'], ['dots', 'Dots'], ['grid', 'Grid'], ['plus', 'Plus signs'], ['diagonal', 'Diagonal lines'], ['stripes', 'Stripes'],
+        ['waves', 'Waves'], ['zigzag', 'Zigzag'], ['hexagons', 'Hexagons'], ['triangles', 'Triangles'], ['isometric', 'Isometric'],
+        ['circuit', 'Circuit'], ['topo', 'Topographic'], ['rings', 'Rings'], ['rays', 'Sunburst'], ['stars', 'Sparkles'],
+        ['confetti', 'Confetti'], ['bubbles', 'Bubbles'], ['emoji', 'Emoji wallpaper']];
     function renderBg() {
-        var b = state.bg, f = $('[data-bg-fields]'), pf = $('[data-bg-photo-fields]');
-        f.textContent = ''; pf.textContent = '';
+        var b = state.bg, f = $('[data-bg-fields]'), pf = $('[data-bg-photo-fields]'), of = $('[data-bg-overlay-fields]');
+        f.textContent = ''; pf.textContent = ''; of.textContent = '';
+        Object.keys(defaultBg()).forEach(function (k) { if (b[k] === undefined) b[k] = bgv(b, k); });
         var rer = { rerender: renderBg };
-        f.appendChild(field('Style', pick(b, 'style', [['linear', 'Gradient'], ['radial', 'Glow'], ['solid', 'Solid']], rer)));
+        f.appendChild(field('Style', pick(b, 'style', [['linear', 'Gradient'], ['radial', 'Glow'], ['conic', 'Conic'], ['mesh', 'Mesh'], ['solid', 'Solid']], rer)));
+        if (b.style !== 'solid' && b.style !== 'mesh') f.appendChild(field('Colours', seg(b, 'stops', [[2, 'Two'], [3, 'Three']], rer)));
         f.appendChild(field('Colour 1', colour(b, 'c1')));
-        if (b.style !== 'solid') f.appendChild(field('Colour 2', colour(b, 'c2')));
-        if (b.style === 'linear') f.appendChild(field('Angle', range(b, 'angle', 0, 360, 5, '°')));
-        f.appendChild(field('Pattern', pick(b, 'pattern', [['none', 'None'], ['dots', 'Dots'], ['grid', 'Grid'], ['diagonal', 'Diagonal lines'], ['waves', 'Waves'], ['circuit', 'Circuit'], ['bubbles', 'Bubbles']], rer)));
-        if (b.pattern !== 'none') f.appendChild(field('Pattern strength', range(b, 'patternAlpha', 2, 40, 1, '%')));
+        if (b.style !== 'solid') f.appendChild(field(b.stops === 3 && b.style !== 'mesh' ? 'Colour 3 (end)' : 'Colour 2', colour(b, 'c2')));
+        if (b.style === 'mesh' || (b.stops === 3 && b.style !== 'solid')) f.appendChild(field(b.style === 'mesh' ? 'Colour 3' : 'Colour 2 (middle)', colour(b, 'c3')));
+        if (b.style === 'linear' || b.style === 'conic') f.appendChild(field('Angle', range(b, 'angle', 0, 360, 5, '°')));
+
+        f.appendChild(field('Pattern', pick(b, 'pattern', PATTERNS, rer), 'wide'));
+        if (b.pattern !== 'none') {
+            f.appendChild(field('Strength', range(b, 'patternAlpha', 2, 60, 1, '%')));
+            f.appendChild(field('Scale', range(b, 'patternScale', 40, 250, 5, '%')));
+            f.appendChild(field('Pattern colour', pick(b, 'patternColor', [['auto', 'Automatic'], ['light', 'White'], ['dark', 'Black'], ['custom', 'Custom']], rer)));
+            if (b.patternColor === 'custom') f.appendChild(field('Custom colour', colour(b, 'patternCustom')));
+            if (b.pattern === 'emoji') {
+                var ei = el('input', { type: 'text', maxlength: 16 });
+                f.appendChild(field('Wallpaper emoji', bind(b, 'patternEmoji', ei)));
+            }
+        }
+        of.appendChild(field('Bottom shade', range(b, 'shade', 0, 85, 1, '%')));
+        of.appendChild(field('Vignette', range(b, 'vignette', 0, 85, 1, '%')));
+        of.appendChild(field('Grain', range(b, 'grain', 0, 60, 1, '%')));
         $('[data-act="bg-clear"]').hidden = !b.image;
         if (b.image) {
             pf.appendChild(field('Darken', range(b, 'imageDim', 0, 85, 1, '%')));
             pf.appendChild(field('Blur', range(b, 'imageBlur', 0, 30, 1, 'px')));
         }
     }
+    function applyPreset(p) {
+        var b = state.bg;
+        b.c1 = p[1]; b.c2 = p[2]; b.c3 = p[3] || b.c3;
+        if (b.style === 'solid') b.style = 'linear';
+        commit(); renderBg(); render();
+    }
     (function presets() {
         var box = $('[data-presets]');
-        var list = [['This shelf', hsl2hex(CFG.hue, 55, 46), hsl2hex((CFG.hue + 40) % 360, 60, 28)]];
-        (CFG.shelfHues || []).filter(function (h) { return h !== CFG.hue; }).slice(0, 6).forEach(function (h) {
-            list.push(['Shelf colour', hsl2hex(h, 55, 46), hsl2hex((h + 40) % 360, 60, 28)]);
-        });
+        var shelf = function (h, label) { return [label, hsl2hex(h, 55, 46), hsl2hex((h + 40) % 360, 60, 28), hsl2hex((h + 200) % 360, 70, 55)]; };
+        var list = [shelf(CFG.hue, 'This shelf')];
+        (CFG.shelfHues || []).filter(function (h) { return h !== CFG.hue; }).slice(0, 6).forEach(function (h) { list.push(shelf(h, 'Shelf colour')); });
         list.concat(PRESETS).forEach(function (p) {
             box.appendChild(el('button', { type: 'button', class: 'cbld-swatch', title: p[0], 'aria-label': p[0],
-                style: 'background:linear-gradient(135deg,' + p[1] + ',' + p[2] + ')',
-                onclick: function () { state.bg.c1 = p[1]; state.bg.c2 = p[2]; if (state.bg.style === 'solid') state.bg.style = 'linear'; commit(); renderBg(); render(); } }));
+                style: 'background:linear-gradient(135deg,' + p[1] + ',' + (p[3] || p[2]) + ' 55%,' + p[2] + ')', onclick: function () { applyPreset(p); } }));
         });
     })();
+    // Surprise me: a random palette, style and pattern (undo brings the old one back)
+    $('[data-act="bg-random"]').addEventListener('click', function () {
+        var r = function (a) { return a[Math.floor(Math.random() * a.length)]; }, b = state.bg, p = r(PRESETS);
+        b.c1 = p[1]; b.c2 = p[2]; b.c3 = p[3];
+        b.style = r(['linear', 'linear', 'radial', 'mesh', 'conic']);
+        b.stops = Math.random() < 0.35 ? 3 : 2;
+        b.angle = r([45, 90, 135, 160, 200, 315]);
+        b.pattern = r(['none', 'dots', 'grid', 'hexagons', 'topo', 'circuit', 'waves', 'plus', 'stars', 'isometric', 'triangles', 'rings']);
+        b.patternAlpha = 6 + Math.round(Math.random() * 10);
+        b.patternScale = r([80, 100, 100, 130]);
+        b.vignette = r([0, 0, 25, 35]); b.grain = r([0, 0, 0, 12]);
+        commit(); renderBg(); render();
+        status('Background shuffled: ' + p[0] + '. Undo to go back.');
+    });
     $('[data-act="bg-clear"]').addEventListener('click', function () { state.bg.image = null; commit(); renderBg(); render(); });
 
     /* =====================================================================
@@ -1173,7 +1353,24 @@
         url: function (i) { return this.base + i.id + '.svg'; },
         fallback: function (i) { return this.base + i.id + '.svg'; }
     };
-    var SOURCE_KEYS = ['dashboard', 'selfhst', 'simple'];
+    var EMOJI_GROUPS = [[0, 'Smileys'], [1, 'People'], [3, 'Animals & nature'], [4, 'Food'], [5, 'Travel & places'],
+        [6, 'Activities'], [7, 'Objects'], [8, 'Symbols'], [9, 'Flags']];
+    LIBS.emoji = {
+        label: 'Emoji', index: 'https://cdn.jsdelivr.net/npm/emojibase-data@18.0.0/en/compact.json',
+        credit: 'Emoji names from Emojibase. Drawn with Twemoji (CC BY 4.0), OpenMoji (CC BY-SA 4.0) or your system font.',
+        parse: function (list) {
+            return list.filter(function (e) { return e.group !== undefined && e.group !== 2; }) // skip skin-tone components
+                .sort(function (a, b) { return (a.order || 0) - (b.order || 0); })
+                .map(function (e) {
+                    return { id: e.hexcode, name: e.label, char: e.unicode, group: e.group, tags: (e.tags || []).join(' '),
+                             skins: e.skins ? e.skins.map(function (k) { return k.unicode; }) : null };
+                });
+        },
+        url: function () { return null; }, fallback: function () { return null; }
+    };
+    var EMOJI_SUGGEST = '📚 📘 🖥️ 💻 🗄️ 🌐 🔒 🛡️ 🐳 ⚙️ 🔧 🧰 📦 🚀 💾 🧠 📡 🔌 🏠 🎬 🎵 📷 🧪 ☁️ ⚡ 🧭 📝 💡 🔥 🧩 🗺️ 📊 🔑 🧑‍💻 📈 🛠️ 🏢 📱 🖨️ 🎮'.split(' ');
+    var emojiGroup = null, skinTone = 0;
+    var SOURCE_KEYS = ['dashboard', 'selfhst', 'simple', 'emoji'];
     // Common IT/MSP tools for "Logo from website" (commercial tools the open libraries don't carry)
     var LOGO_PICKS = [['Datto RMM', 'datto.com'], ['NinjaOne', 'ninjaone.com'], ['ConnectWise', 'connectwise.com'], ['Kaseya', 'kaseya.com'],
         ['N-able', 'n-able.com'], ['Huntress', 'huntress.com'], ['SentinelOne', 'sentinelone.com'], ['Sophos', 'sophos.com'],
@@ -1203,7 +1400,8 @@
         $('[data-lib-search]').hidden = isLogo;
         $('[data-browse-wrap]').hidden = isLogo;
         $('[data-variant]').hidden = key !== 'selfhst' && key !== 'all';
-        $('[data-lib-credit]').textContent = key === 'all' ? 'Dashboard Icons, selfh.st Icons and Simple Icons (jsDelivr).'
+        $('[data-emoji-tools]').hidden = key !== 'emoji';
+        $('[data-lib-credit]').textContent = key === 'all' ? 'Dashboard Icons, selfh.st Icons, Simple Icons and emoji (jsDelivr).'
             : isLogo ? 'Logos are trademarks of their owners.' : LIBS[key].credit;
         if (isLogo) { renderLogoRecent(); return; }
         var keys = key === 'all' ? SOURCE_KEYS : [key];
@@ -1225,7 +1423,16 @@
         var q = $('[data-query]').value.trim().toLowerCase().replace(/\s+/g, ' '), qc = q.replace(/[\s_-]/g, '');
         var hits;
         var suggestedCount = 0, recentCount = 0;
-        if (!q) {
+        if (lib === 'emoji' && emojiGroup !== null) list = list.filter(function (i) { return i.group === emojiGroup; });
+        if (!q && lib === 'emoji' && emojiGroup === null) {
+            // homelab-friendly emoji first, then everything in the usual emoji order
+            var byChar = {}; list.forEach(function (i) { byChar[i.char] = i; });
+            var top = EMOJI_SUGGEST.map(function (c) { return byChar[c]; }).filter(Boolean);
+            hits = top.concat(list.filter(function (i) { return top.indexOf(i) < 0; }));
+            suggestedCount = top.length;
+        } else if (!q && lib === 'emoji') {
+            hits = list.slice();
+        } else if (!q) {
             var byId = {}; list.forEach(function (i) { if (!byId[i.id]) byId[i.id] = i; }); // first library wins
             // icons matching this book's name and tags first, then popular homelab icons
             var mine = [];
@@ -1250,11 +1457,12 @@
         }
         if (browseAll && !q) {
             // every icon, A to Z, loaded as you scroll
-            hits = list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+            hits = lib === 'emoji' ? list.slice() : list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
             recentCount = suggestedCount = 0;
         }
-        var limit = browseAll ? Infinity : 96;
-        $('[data-lib-info]').textContent = browseAll && !q ? 'All ' + hits.length.toLocaleString() + ' icons, A to Z. Scroll for more.'
+        var limit = browseAll || lib === 'emoji' ? Infinity : 96;
+        $('[data-lib-info]').textContent = lib === 'emoji' && !q ? hits.length.toLocaleString() + ' emoji' + (emojiGroup === null ? ', homelab favourites first' : '') + '. Click as many as you like.'
+            : browseAll && !q ? 'All ' + hits.length.toLocaleString() + ' icons, A to Z. Scroll for more.'
             : !q ? [recentCount ? 'Recently used' : '', suggestedCount ? 'suggested for this ' + CFG.typeLabel : '', 'popular homelab icons']
                 .filter(Boolean).join(', ').replace(/^./, function (c) { return c.toUpperCase(); }) + '. Search all ' + list.length.toLocaleString() + ', or tick Show all icons.'
             : hits.length ? (hits.length > limit ? 'Showing 96 of ' + hits.length.toLocaleString() + ' matches. Tick Show all icons to see every match.' : hits.length.toLocaleString() + (hits.length === 1 ? ' match' : ' matches'))
@@ -1288,9 +1496,16 @@
         var b = this;
         if (shown < pending.length && b.scrollTop + b.clientHeight > b.scrollHeight - 300) renderMore();
     }, { passive: true });
+    function emojiFor(item) { return skinTone && item.skins && item.skins[skinTone - 1] ? item.skins[skinTone - 1] : item.char; }
     function resultButton(item, isRecent, sugg) {
         var L = LIBS[item.lib || lib], thumb;
-        if (item.lib === 'simple') {
+        if (item.lib === 'emoji') {
+            var ech = emojiFor(item), eu = emojiUrl(ech, emojiStyle);
+            if (eu) {
+                thumb = el('img', { loading: 'lazy', alt: '', src: eu });
+                thumb.onerror = function () { thumb.replaceWith(el('span', { class: 'cbld-emoji-thumb', text: ech })); };
+            } else thumb = el('span', { class: 'cbld-emoji-thumb', text: ech });
+        } else if (item.lib === 'simple') {
             // Simple Icons are single-colour SVGs: show them in the brand's colour
             thumb = el('span', { class: 'cbld-mask', style: '--m:url(' + L.url(item) + ');background-color:#' + (item.hex || '888') });
         } else {
@@ -1303,6 +1518,29 @@
             [thumb, el('span', { text: item.name })]);
     }
     $('[data-browse-all]').addEventListener('change', function (e) { browseAll = e.target.checked; search(); });
+    (function emojiTools() {
+        var chips = $('[data-emoji-groups]');
+        [[null, 'All']].concat(EMOJI_GROUPS).forEach(function (g) {
+            chips.appendChild(el('button', { type: 'button', class: 'cbld-chip' + (g[0] === null ? ' on' : ''), text: g[1], onclick: function () {
+                emojiGroup = g[0];
+                $$('.cbld-chip', chips).forEach(function (b) { b.classList.remove('on'); });
+                this.classList.add('on');
+                search();
+            } }));
+        });
+        $('[data-skin]').addEventListener('change', function (e) { skinTone = Number(e.target.value); search(); });
+        var st = $('[data-emoji-style]');
+        st.value = emojiStyle;
+        st.addEventListener('change', function () {
+            emojiStyle = st.value;
+            try { localStorage.setItem('cbld:emoji-style', emojiStyle); } catch (e) {}
+            // restyle the selected emoji layers too
+            var changed = selectedLayers().filter(function (l) { return l.type === 'emoji'; });
+            changed.forEach(function (l) { l.style = emojiStyle; });
+            if (changed.length) { commit(); }
+            render(); search(); // thumbnails follow the chosen style
+        });
+    })();
 
     /* ---------- Logo from website ---------- */
     var LOGO_RECENT = 'cbld:logos';
@@ -1349,6 +1587,12 @@
     function useIcon(item) {
         remember(item);
         var key = item.lib || lib, L = LIBS[key], src = L.url(item, variant), s = selected();
+        if (key === 'emoji') {
+            var ch = emojiFor(item);
+            if (s && s.type === 'emoji') { s.char = ch; s.name = item.name; commit(); refreshAll(); }
+            else addLayer(newEmoji(ch, { name: item.name }));
+            return;
+        }
         var brand = key === 'simple' ? { tint: true, tintColor: '#' + (item.hex || 'ffffff') } : { tint: false };
         if (s && s.type === 'image') {
             Object.assign(s, { src: src, fallback: L.fallback(item), lib: key, libId: item.id, name: item.name, fitOnLoad: true }, brand);
@@ -1388,7 +1632,8 @@
     $$('[data-add]').forEach(function (b) {
         b.addEventListener('click', function () {
             var t = b.dataset.add;
-            addLayer(t === 'text' ? newText(state.layers.some(function (l) { return l.type === 'text'; }) ? 'New text' : '{name}') : t === 'shape' ? newShape() : newEmoji(ICON));
+            if (t === 'emoji') { openLib('emoji'); $('[data-query]').focus(); return; }
+            addLayer(t === 'text' ? newText(state.layers.some(function (l) { return l.type === 'text'; }) ? 'New text' : '{name}') : newShape());
         });
     });
 
