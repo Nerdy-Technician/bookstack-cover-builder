@@ -1,0 +1,1053 @@
+// Cover Builder for BookStack — freeform layer editor.
+// Layers: image/icon, text, shape, emoji. Drag to move, corner handles resize, top handle rotates,
+// snapping guides, undo/redo, shared templates. Rendered at 1024×512 and saved as the cover.
+// Icons come from Dashboard Icons and selfh.st Icons via jsDelivr (CORS-enabled so export works).
+(function () {
+    'use strict';
+    var CFG = JSON.parse(document.getElementById('cbld-config').textContent);
+    var W = 1024, H = 512;
+    var $ = function (s, r) { return (r || document).querySelector(s); };
+    var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+    var canvas = $('[data-canvas]'), ctx = canvas.getContext('2d');
+    var overlay = $('[data-overlay]'), octx = overlay.getContext('2d');
+    var STORE_KEY = 'cbld:' + CFG.type + ':' + CFG.id;
+    var TOKEN = ($('meta[name="token"]') || {}).content || '';
+
+    /* =====================================================================
+       Helpers
+       ===================================================================== */
+    function el(tag, attrs, kids) {
+        var n = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) {
+            if (k === 'class') n.className = attrs[k];
+            else if (k === 'text') n.textContent = attrs[k];
+            else if (k.indexOf('on') === 0) n.addEventListener(k.slice(2), attrs[k]);
+            else if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+        });
+        (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+        return n;
+    }
+    function uid() { return Math.random().toString(36).slice(2, 9); }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+    function hsl2hex(h, s, l) {
+        s /= 100; l /= 100;
+        var k = function (n) { return (n + h / 30) % 12; }, a = s * Math.min(l, 1 - l);
+        var f = function (n) { return l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))); };
+        return '#' + [f(0), f(8), f(4)].map(function (x) { return Math.round(x * 255).toString(16).padStart(2, '0'); }).join('');
+    }
+    function hexA(hex, a) {
+        var n = parseInt((hex || '#000000').slice(1), 16);
+        return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    }
+    function luminance(hex) {
+        var n = parseInt(hex.slice(1), 16);
+        var c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    }
+    function status(msg, tone) {
+        var s = $('[data-status]');
+        s.textContent = msg || '';
+        s.className = 'cbld-status text-small' + (tone ? ' text-' + tone : '');
+    }
+    function fillName(text) { return String(text || '').replace(/\{name\}/g, CFG.name); }
+    var SVG = {
+        eye: '<svg viewBox="0 0 24 24"><path d="M12 5C6.5 5 2.7 9.6 1.5 12c1.2 2.4 5 7 10.5 7s9.3-4.6 10.5-7C21.3 9.6 17.5 5 12 5zm0 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-2.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/></svg>',
+        lock: '<svg viewBox="0 0 24 24"><path d="M17 9h-1V7a4 4 0 0 0-8 0v2H7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2zm-7-2a2 2 0 1 1 4 0v2h-4V7z"/></svg>',
+        up: '<svg viewBox="0 0 24 24"><path d="M12 6l-7 7 1.4 1.4L12 8.8l5.6 5.6L19 13z"/></svg>',
+        down: '<svg viewBox="0 0 24 24"><path d="M12 18l7-7-1.4-1.4-5.6 5.6-5.6-5.6L5 11z"/></svg>',
+        copy: '<svg viewBox="0 0 24 24"><path d="M16 1H4a2 2 0 0 0-2 2v14h2V3h12V1zm3 4H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm0 16H8V7h11v14z"/></svg>',
+        trash: '<svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>'
+    };
+    function iconBtn(name, label, onclick, on) {
+        var b = el('button', { type: 'button', class: 'cbld-icon-btn' + (on ? ' on' : ''), 'aria-label': label, title: label, onclick: onclick });
+        b.innerHTML = SVG[name]; // static, trusted markup defined above
+        return b;
+    }
+
+    /* =====================================================================
+       Fonts (Google Fonts loaded on demand; canvas waits for them)
+       ===================================================================== */
+    var FONTS = {
+        system: { label: 'System', css: 'system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif' },
+        inter: { label: 'Inter', css: '"Inter", sans-serif', g: 'Inter:wght@400;600;700;800' },
+        poppins: { label: 'Poppins', css: '"Poppins", sans-serif', g: 'Poppins:wght@400;600;700;800' },
+        montserrat: { label: 'Montserrat', css: '"Montserrat", sans-serif', g: 'Montserrat:wght@400;600;700;800' },
+        spacegrotesk: { label: 'Space Grotesk', css: '"Space Grotesk", sans-serif', g: 'Space+Grotesk:wght@400;600;700' },
+        bebas: { label: 'Bebas Neue', css: '"Bebas Neue", sans-serif', g: 'Bebas+Neue' },
+        robotoslab: { label: 'Roboto Slab', css: '"Roboto Slab", serif', g: 'Roboto+Slab:wght@400;600;800' },
+        playfair: { label: 'Playfair Display', css: '"Playfair Display", serif', g: 'Playfair+Display:wght@400;700;900' },
+        jetbrains: { label: 'JetBrains Mono', css: '"JetBrains Mono", monospace', g: 'JetBrains+Mono:wght@400;700;800' }
+    };
+    var fontReady = {}; // key -> Promise that resolves once the Google Fonts stylesheet has loaded
+    function ensureFont(key, weight) {
+        var f = FONTS[key];
+        if (!f || !f.g) return;
+        if (!fontReady[key]) {
+            fontReady[key] = new Promise(function (resolve) {
+                var link = el('link', { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=' + f.g + '&display=swap' });
+                link.onload = resolve;
+                link.onerror = resolve; // offline: fall back to the system font
+                document.head.appendChild(link);
+            });
+        }
+        fontReady[key].then(function () {
+            if (!document.fonts || !document.fonts.load) return render();
+            // load the exact weight, then the regular one (single-weight fonts like Bebas Neue)
+            Promise.all([document.fonts.load(weight + ' 48px ' + f.css.split(',')[0]), document.fonts.load('400 48px ' + f.css.split(',')[0])])
+                .then(render, render);
+        });
+    }
+
+    /* =====================================================================
+       State, persistence, history
+       ===================================================================== */
+    function defaultBg() {
+        return { style: 'linear', c1: hsl2hex(CFG.hue, 55, 46), c2: hsl2hex((CFG.hue + 40) % 360, 60, 28), angle: 135,
+                 pattern: 'dots', patternAlpha: 10, image: null, imageDim: 35, imageBlur: 0 };
+    }
+    var state = null, selId = null;
+    var undoStack = [], redoStack = [], lastSnap = null, commitTimer = null;
+
+    function snapshot() { return JSON.stringify(state); }
+    function persist() {
+        try {
+            var s = snapshot();
+            if (s.length < 4500000) localStorage.setItem(STORE_KEY, s);
+        } catch (e) {}
+    }
+    function commit() {
+        clearTimeout(commitTimer);
+        var now = snapshot();
+        if (now === lastSnap) return;
+        if (lastSnap !== null) { undoStack.push(lastSnap); if (undoStack.length > 80) undoStack.shift(); }
+        redoStack = [];
+        lastSnap = now;
+        persist();
+        syncToolbar();
+    }
+    function commitSoon() { clearTimeout(commitTimer); commitTimer = setTimeout(commit, 450); }
+    function restore(json) {
+        state = JSON.parse(json);
+        if (!layerById(selId)) selId = null;
+        lastSnap = json;
+        persist();
+        refreshAll();
+    }
+    function undo() { commit(); if (!undoStack.length) return; redoStack.push(lastSnap); restore(undoStack.pop()); syncToolbar(); }
+    function redo() { if (!redoStack.length) return; undoStack.push(lastSnap); restore(redoStack.pop()); syncToolbar(); }
+    function syncToolbar() {
+        $('[data-act="undo"]').disabled = !undoStack.length && snapshot() === lastSnap;
+        $('[data-act="redo"]').disabled = !redoStack.length;
+    }
+
+    function layerById(id) { return state && state.layers.filter(function (l) { return l.id === id; })[0]; }
+    function selected() { return layerById(selId); }
+
+    /* =====================================================================
+       Layer factories
+       ===================================================================== */
+    function base(type, name, extra) {
+        return Object.assign({ id: uid(), type: type, name: name, x: W / 2, y: H / 2, w: 200, h: 200, rot: 0, opacity: 100,
+                               shadow: true, hidden: false, locked: false }, extra || {});
+    }
+    function newImage(src, name, meta) {
+        return base('image', name || 'Image', { src: src, fallback: meta && meta.fallback, lib: meta && meta.lib, libId: meta && meta.libId,
+            backing: 'none', backingColor: '#ffffff', backingAlpha: 16, backingPad: 28, tint: false, tintColor: '#ffffff', fitOnLoad: true });
+    }
+    function newText(text, extra) {
+        return base('text', 'Text', Object.assign({ text: text || '{name}', font: 'system', weight: 700, size: 72, color: 'auto',
+            align: 'center', upper: false, spacing: 0, lineHeight: 115, w: 820, h: 90 }, extra || {}));
+    }
+    function newShape(shape, extra) {
+        return base('shape', 'Shape', Object.assign({ shape: shape || 'roundrect', fill: '#ffffff', fillAlpha: 16, stroke: '#ffffff',
+            strokeWidth: 0, radius: 28, w: 320, h: 180, shadow: false }, extra || {}));
+    }
+    function newEmoji(ch, extra) { return base('emoji', 'Emoji', Object.assign({ char: ch || '📚', w: 220, h: 220 }, extra || {})); }
+
+    /* =====================================================================
+       Built-in starting layouts
+       ===================================================================== */
+    var ICON = CFG.emoji || '📚';
+    var STARTERS = [
+        { name: 'Icon', make: function () { return { bg: defaultBg(), layers: [newEmoji(ICON, { w: 240, h: 240 })] }; } },
+        { name: 'Icon and title', make: function () {
+            return { bg: defaultBg(), layers: [
+                newShape('roundrect', { x: W / 2, y: 180, w: 190, h: 190, radius: 42, name: 'Backing' }),
+                newEmoji(ICON, { x: W / 2, y: 180, w: 130, h: 130 }),
+                newText('{name}', { y: 375, size: 64 })] };
+        } },
+        { name: 'Side by side', make: function () {
+            return { bg: Object.assign(defaultBg(), { pattern: 'circuit' }), layers: [
+                newShape('circle', { x: 250, y: H / 2, w: 300, h: 300, fill: '#ffffff', fillAlpha: 100, name: 'Circle' }),
+                newEmoji(ICON, { x: 250, y: H / 2, w: 190, h: 190 }),
+                newText('{name}', { x: 700, y: 228, w: 560, align: 'left', size: 70 }),
+                newText('Homelab documentation', { x: 700, y: 310, w: 560, align: 'left', size: 30, weight: 400, name: 'Subtitle' })] };
+        } },
+        { name: 'Title only', make: function () {
+            return { bg: Object.assign(defaultBg(), { style: 'radial', pattern: 'grid', patternAlpha: 8 }), layers: [
+                newText('{name}', { size: 96, weight: 800, font: 'inter' }),
+                newShape('pill', { y: 330, w: 120, h: 10, fill: '#ffffff', fillAlpha: 85, name: 'Underline' })] };
+        } },
+        { name: 'Badge', make: function () {
+            return { bg: Object.assign(defaultBg(), { pattern: 'diagonal', patternAlpha: 7 }), layers: [
+                newShape('pill', { w: 700, h: 150, fill: '#0f1117', fillAlpha: 70, radius: 75, name: 'Badge', shadow: true }),
+                newEmoji(ICON, { x: 250, y: H / 2, w: 100, h: 100 }),
+                newText('{name}', { x: 560, w: 480, align: 'left', size: 56, color: '#ffffff' })] };
+        } },
+        { name: 'Blank', make: function () { return { bg: defaultBg(), layers: [] }; } }
+    ];
+
+    /* =====================================================================
+       Image cache
+       ===================================================================== */
+    var images = {};
+    function getImage(src, fallback, onFirstLoad) {
+        if (!src) return null;
+        var rec = images[src];
+        if (rec) return rec.ok ? rec.img : null;
+        rec = images[src] = { ok: false, img: new Image(), shown: src };
+        if (!/^data:/.test(src)) rec.img.crossOrigin = 'anonymous';
+        rec.img.onload = function () { rec.ok = true; if (onFirstLoad) onFirstLoad(rec.img); render(); renderLayers(); };
+        rec.img.onerror = function () {
+            // SVG missing or undecodable: try the library's PNG once
+            if (fallback && rec.shown !== fallback) { rec.shown = fallback; rec.img.src = fallback; }
+        };
+        rec.img.src = src;
+        return null;
+    }
+
+    /* =====================================================================
+       Rendering
+       ===================================================================== */
+    function textColour(l) {
+        if (l.color && l.color !== 'auto') return l.color;
+        var b = state.bg;
+        var lum = b.image ? 0.1 : b.style === 'solid' ? luminance(b.c1) : (luminance(b.c1) + luminance(b.c2)) / 2;
+        return lum > 0.5 ? '#1f2328' : '#ffffff';
+    }
+    function seeded(seed) { return function () { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; }; }
+    function roundRect(c, x, y, w, h, r) {
+        r = Math.max(0, Math.min(r, w / 2, h / 2));
+        c.beginPath();
+        c.moveTo(x + r, y);
+        c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+        c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r);
+        c.closePath();
+    }
+
+    function drawBackground(c, bg) {
+        var g;
+        if (bg.style === 'solid') g = bg.c1;
+        else if (bg.style === 'radial') { g = c.createRadialGradient(W / 2, H * 0.42, 20, W / 2, H / 2, W * 0.62); g.addColorStop(0, bg.c1); g.addColorStop(1, bg.c2); }
+        else {
+            var a = (bg.angle - 90) * Math.PI / 180, r = Math.hypot(W, H) / 2;
+            g = c.createLinearGradient(W / 2 - Math.cos(a) * r, H / 2 - Math.sin(a) * r, W / 2 + Math.cos(a) * r, H / 2 + Math.sin(a) * r);
+            g.addColorStop(0, bg.c1); g.addColorStop(1, bg.c2);
+        }
+        c.fillStyle = g; c.fillRect(0, 0, W, H);
+
+        if (bg.image) {
+            var img = getImage(bg.image);
+            if (img) {
+                var s = Math.max(W / img.naturalWidth, H / img.naturalHeight), iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+                c.save();
+                if (bg.imageBlur) c.filter = 'blur(' + bg.imageBlur + 'px)';
+                c.drawImage(img, (W - iw) / 2, (H - ih) / 2, iw, ih);
+                c.restore();
+                c.fillStyle = 'rgba(0,0,0,' + (bg.imageDim / 100) + ')'; c.fillRect(0, 0, W, H);
+            }
+        }
+
+        if (bg.pattern === 'none') return;
+        var light = bg.image || (bg.style === 'solid' ? luminance(bg.c1) : (luminance(bg.c1) + luminance(bg.c2)) / 2) < 0.5;
+        c.save();
+        c.globalAlpha = bg.patternAlpha / 100;
+        c.fillStyle = c.strokeStyle = light ? '#ffffff' : '#000000';
+        c.lineWidth = 2;
+        var x, y, i, rnd = seeded(CFG.id * 7 + 3);
+        if (bg.pattern === 'dots') { for (y = 16; y < H; y += 30) for (x = 16; x < W; x += 30) { c.beginPath(); c.arc(x, y, 2.4, 0, 7); c.fill(); } }
+        else if (bg.pattern === 'grid') { c.beginPath(); for (x = 0; x <= W; x += 48) { c.moveTo(x, 0); c.lineTo(x, H); } for (y = 0; y <= H; y += 48) { c.moveTo(0, y); c.lineTo(W, y); } c.stroke(); }
+        else if (bg.pattern === 'diagonal') { c.lineWidth = 10; c.beginPath(); for (x = -H; x < W; x += 36) { c.moveTo(x, H); c.lineTo(x + H, 0); } c.stroke(); }
+        else if (bg.pattern === 'waves') { for (y = 20; y < H + 40; y += 38) { c.beginPath(); for (x = 0; x <= W; x += 8) c.lineTo(x, y + Math.sin(x / 60 + y / 30) * 10); c.stroke(); } }
+        else if (bg.pattern === 'circuit') {
+            c.lineWidth = 3;
+            for (i = 0; i < 46; i++) {
+                x = Math.round(rnd() * W / 32) * 32; y = Math.round(rnd() * H / 32) * 32;
+                var len = 48 + Math.round(rnd() * 4) * 32, d = rnd() > 0.5, ex = d ? x + len + 24 : x + 24, ey = d ? y + 24 : y + len + 24;
+                c.beginPath(); c.moveTo(x, y); c.lineTo(d ? x + len : x, d ? y : y + len); c.lineTo(ex, ey); c.stroke();
+                c.beginPath(); c.arc(ex, ey, 5, 0, 7); c.fill();
+            }
+        }
+        else if (bg.pattern === 'bubbles') { for (i = 0; i < 14; i++) { c.beginPath(); c.arc(rnd() * W, rnd() * H, 30 + rnd() * 140, 0, 7); c.fill(); } }
+        c.restore();
+    }
+
+    function textLines(c, l) {
+        var font = FONTS[l.font] || FONTS.system;
+        c.font = l.weight + ' ' + l.size + 'px ' + font.css;
+        if ('letterSpacing' in c) c.letterSpacing = (l.spacing || 0) + 'px';
+        var raw = fillName(l.text);
+        if (l.upper) raw = raw.toUpperCase();
+        var out = [];
+        raw.split('\n').forEach(function (para) {
+            var words = para.split(/\s+/).filter(Boolean), line = '';
+            if (!words.length) { out.push(''); return; }
+            words.forEach(function (w) {
+                var t = line ? line + ' ' + w : w;
+                if (c.measureText(t).width > l.w && line) { out.push(line); line = w; } else line = t;
+            });
+            out.push(line);
+        });
+        return out;
+    }
+
+    var tintCanvas = document.createElement('canvas'), tintCtx = tintCanvas.getContext('2d');
+    function drawLayer(c, l) {
+        if (l.hidden) return;
+        c.save();
+        c.translate(l.x, l.y);
+        c.rotate(l.rot * Math.PI / 180);
+        c.globalAlpha = l.opacity / 100;
+        var shadow = function (blur, oy, a) { if (l.shadow) { c.shadowColor = 'rgba(0,0,0,' + (a || 0.3) + ')'; c.shadowBlur = blur; c.shadowOffsetY = oy; } };
+        var noShadow = function () { c.shadowColor = 'transparent'; c.shadowBlur = 0; c.shadowOffsetY = 0; };
+
+        if (l.type === 'image') {
+            if (l.backing !== 'none') {
+                var pad = Math.max(l.w, l.h) * l.backingPad / 100, bw = l.w + pad * 2, bh = l.h + pad * 2;
+                if (l.backing === 'circle') bw = bh = Math.max(bw, bh);
+                shadow(30, 10, 0.28);
+                c.fillStyle = hexA(l.backingColor, l.backingAlpha / 100);
+                if (l.backing === 'circle') { c.beginPath(); c.arc(0, 0, bw / 2, 0, 7); } else roundRect(c, -bw / 2, -bh / 2, bw, bh, Math.min(bw, bh) * 0.22);
+                c.fill();
+                noShadow();
+            } else shadow(24, 8, 0.32);
+            var img = getImage(l.src, l.fallback, l.fitOnLoad ? function (im) { fitImageLayer(l, im); } : null);
+            if (img) {
+                if (l.tint) {
+                    tintCanvas.width = Math.max(1, Math.round(l.w)); tintCanvas.height = Math.max(1, Math.round(l.h));
+                    tintCtx.clearRect(0, 0, tintCanvas.width, tintCanvas.height);
+                    tintCtx.globalCompositeOperation = 'source-over';
+                    tintCtx.drawImage(img, 0, 0, tintCanvas.width, tintCanvas.height);
+                    tintCtx.globalCompositeOperation = 'source-in';
+                    tintCtx.fillStyle = l.tintColor; tintCtx.fillRect(0, 0, tintCanvas.width, tintCanvas.height);
+                    c.drawImage(tintCanvas, -l.w / 2, -l.h / 2, l.w, l.h);
+                } else c.drawImage(img, -l.w / 2, -l.h / 2, l.w, l.h);
+            }
+        } else if (l.type === 'emoji') {
+            shadow(24, 8, 0.3);
+            c.font = Math.round(Math.min(l.w, l.h) * 0.88) + 'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+            c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillText(l.char || '📚', 0, Math.min(l.w, l.h) * 0.05);
+        } else if (l.type === 'shape') {
+            shadow(26, 8, 0.25);
+            c.fillStyle = hexA(l.fill, l.fillAlpha / 100);
+            c.strokeStyle = l.stroke; c.lineWidth = l.strokeWidth;
+            if (l.shape === 'circle') { c.beginPath(); c.ellipse(0, 0, l.w / 2, l.h / 2, 0, 0, 7); }
+            else if (l.shape === 'rect') { c.beginPath(); c.rect(-l.w / 2, -l.h / 2, l.w, l.h); }
+            else if (l.shape === 'pill') roundRect(c, -l.w / 2, -l.h / 2, l.w, l.h, l.h / 2);
+            else if (l.shape === 'line') { c.beginPath(); c.moveTo(-l.w / 2, 0); c.lineTo(l.w / 2, 0); c.lineWidth = Math.max(2, l.h); c.lineCap = 'round'; c.strokeStyle = hexA(l.fill, l.fillAlpha / 100); c.stroke(); c.restore(); return; }
+            else roundRect(c, -l.w / 2, -l.h / 2, l.w, l.h, l.radius);
+            c.fill();
+            if (l.strokeWidth > 0) { noShadow(); c.stroke(); }
+        } else if (l.type === 'text') {
+            var lines = textLines(c, l), lh = l.size * l.lineHeight / 100;
+            l.h = Math.max(lh, lines.length * lh); // height follows the wrapped text
+            var colour = textColour(l);
+            if (l.shadow && colour.toLowerCase() === '#ffffff') shadow(14, 3, 0.28);
+            c.fillStyle = colour;
+            c.textAlign = l.align; c.textBaseline = 'middle';
+            var tx = l.align === 'left' ? -l.w / 2 : l.align === 'right' ? l.w / 2 : 0;
+            lines.forEach(function (line, i) { c.fillText(line, tx, -l.h / 2 + lh * (i + 0.5)); });
+        }
+        c.restore();
+    }
+    function fitImageLayer(l, img) {
+        if (!l.fitOnLoad) return;
+        var r = img.naturalHeight / img.naturalWidth || 1;
+        if (r > 1) l.w = l.h / r; else l.h = l.w * r;
+        delete l.fitOnLoad;
+        lastSnap = snapshot();
+        persist();
+    }
+
+    function renderTo(c, st) {
+        var prev = state; state = st;
+        c.clearRect(0, 0, W, H);
+        drawBackground(c, st.bg);
+        st.layers.forEach(function (l) { drawLayer(c, l); });
+        state = prev;
+    }
+    var rafPending = false;
+    function render() {
+        if (rafPending) return;
+        rafPending = true;
+        requestAnimationFrame(function () { rafPending = false; renderTo(ctx, state); drawOverlay(); });
+    }
+
+    /* =====================================================================
+       Selection overlay, handles, guides
+       ===================================================================== */
+    var guides = [];
+    var opts = { crop: false, snap: true };
+    function px() { return W / overlay.getBoundingClientRect().width; } // canvas units per screen pixel
+    function corners(l) {
+        var a = l.rot * Math.PI / 180, cs = Math.cos(a), sn = Math.sin(a);
+        return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(function (s) {
+            var dx = s[0] * l.w / 2, dy = s[1] * l.h / 2;
+            return { x: l.x + dx * cs - dy * sn, y: l.y + dx * sn + dy * cs, sx: s[0], sy: s[1] };
+        });
+    }
+    function rotHandle(l) {
+        var a = l.rot * Math.PI / 180, d = l.h / 2 + 34 * px();
+        return { x: l.x + Math.sin(a) * d, y: l.y - Math.cos(a) * d };
+    }
+    function drawOverlay() {
+        octx.clearRect(0, 0, W, H);
+        var u = px();
+        if (opts.crop) {
+            octx.fillStyle = 'rgba(0,0,0,.45)';
+            octx.fillRect(0, 0, W / 4, H); octx.fillRect(W * 3 / 4, 0, W / 4, H);
+            octx.setLineDash([8 * u, 6 * u]); octx.strokeStyle = 'rgba(255,255,255,.9)'; octx.lineWidth = 2 * u;
+            octx.strokeRect(W / 4, 1, W / 2, H - 2); octx.setLineDash([]);
+        }
+        guides.forEach(function (g) {
+            octx.strokeStyle = '#ff3ea5'; octx.lineWidth = 1.5 * u; octx.beginPath();
+            if (g.x !== undefined) { octx.moveTo(g.x, 0); octx.lineTo(g.x, H); } else { octx.moveTo(0, g.y); octx.lineTo(W, g.y); }
+            octx.stroke();
+        });
+        var l = selected();
+        if (!l || l.hidden) return;
+        var cs = corners(l);
+        octx.strokeStyle = '#2f9bff'; octx.lineWidth = 2 * u;
+        octx.beginPath(); cs.forEach(function (p, i) { octx[i ? 'lineTo' : 'moveTo'](p.x, p.y); }); octx.closePath(); octx.stroke();
+        if (l.locked) return;
+        var r = rotHandle(l), top = { x: (cs[0].x + cs[1].x) / 2, y: (cs[0].y + cs[1].y) / 2 };
+        octx.beginPath(); octx.moveTo(top.x, top.y); octx.lineTo(r.x, r.y); octx.stroke();
+        octx.fillStyle = '#ffffff';
+        var hs = 7 * u;
+        cs.forEach(function (p) { octx.beginPath(); octx.rect(p.x - hs, p.y - hs, hs * 2, hs * 2); octx.fill(); octx.stroke(); });
+        octx.beginPath(); octx.arc(r.x, r.y, hs * 1.1, 0, 7); octx.fill(); octx.stroke();
+    }
+
+    /* =====================================================================
+       Pointer interaction
+       ===================================================================== */
+    function toCanvas(e) {
+        var r = overlay.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
+    }
+    function toLocal(l, p) {
+        var a = -l.rot * Math.PI / 180, dx = p.x - l.x, dy = p.y - l.y;
+        return { x: dx * Math.cos(a) - dy * Math.sin(a), y: dx * Math.sin(a) + dy * Math.cos(a) };
+    }
+    function hit(p) {
+        for (var i = state.layers.length - 1; i >= 0; i--) {
+            var l = state.layers[i];
+            if (l.hidden || l.locked) continue;
+            var q = toLocal(l, p), pad = 4 * px();
+            if (Math.abs(q.x) <= l.w / 2 + pad && Math.abs(q.y) <= l.h / 2 + pad) return l;
+        }
+        return null;
+    }
+    var drag = null;
+    overlay.addEventListener('pointerdown', function (e) {
+        overlay.focus({ preventScroll: true });
+        var p = toCanvas(e), l = selected(), hs = 12 * px();
+        if (l && !l.locked && !l.hidden) {
+            var r = rotHandle(l);
+            if (Math.hypot(p.x - r.x, p.y - r.y) < hs) { drag = { mode: 'rotate', l: l }; }
+            else corners(l).some(function (c) {
+                if (Math.abs(p.x - c.x) < hs && Math.abs(p.y - c.y) < hs) {
+                    drag = { mode: 'resize', l: l, sx: c.sx, sy: c.sy, start: { w: l.w, h: l.h, size: l.size } };
+                    return true;
+                }
+                return false;
+            });
+        }
+        if (!drag) {
+            var target = hit(p);
+            select(target ? target.id : null);
+            if (target) drag = { mode: 'move', l: target, off: { x: p.x - target.x, y: p.y - target.y } };
+        }
+        if (drag) { overlay.setPointerCapture(e.pointerId); e.preventDefault(); }
+    });
+    overlay.addEventListener('pointermove', function (e) {
+        var p = toCanvas(e);
+        if (!drag) {
+            var l = selected(), hs = 12 * px(), cursor = hit(p) ? 'move' : 'default';
+            if (l && !l.locked) {
+                var r = rotHandle(l);
+                if (Math.hypot(p.x - r.x, p.y - r.y) < hs) cursor = 'grab';
+                corners(l).forEach(function (c) { if (Math.abs(p.x - c.x) < hs && Math.abs(p.y - c.y) < hs) cursor = c.sx === c.sy ? 'nwse-resize' : 'nesw-resize'; });
+            }
+            overlay.style.cursor = cursor;
+            return;
+        }
+        var L = drag.l;
+        if (drag.mode === 'move') {
+            var nx = p.x - drag.off.x, ny = p.y - drag.off.y;
+            guides = [];
+            if (opts.snap && !e.altKey) {
+                var t = 8 * px();
+                [W / 2, W / 4, W * 3 / 4].forEach(function (gx) { if (Math.abs(nx - gx) < t) { nx = gx; guides.push({ x: gx }); } });
+                if (Math.abs(ny - H / 2) < t) { ny = H / 2; guides.push({ y: H / 2 }); }
+                state.layers.forEach(function (o) {
+                    if (o === L || o.hidden) return;
+                    if (Math.abs(nx - o.x) < t) { nx = o.x; guides.push({ x: o.x }); }
+                    if (Math.abs(ny - o.y) < t) { ny = o.y; guides.push({ y: o.y }); }
+                });
+            }
+            L.x = Math.round(nx); L.y = Math.round(ny);
+        } else if (drag.mode === 'rotate') {
+            var ang = Math.atan2(p.y - L.y, p.x - L.x) * 180 / Math.PI + 90;
+            if (e.shiftKey || opts.snap) { var snapped = Math.round(ang / 15) * 15; if (e.shiftKey || Math.abs(snapped - ang) < 4) ang = snapped; }
+            L.rot = Math.round(((ang + 540) % 360) - 180);
+        } else if (drag.mode === 'resize') {
+            var q = toLocal(L, p);
+            var ox = -drag.sx * L.w / 2, oy = -drag.sy * L.h / 2; // opposite corner stays put
+            var nw = Math.max(12, Math.abs(q.x - ox)), nh = Math.max(12, Math.abs(q.y - oy));
+            var keep = e.shiftKey || L.type === 'image' || L.type === 'emoji' || (L.type === 'shape' && L.shape === 'circle' && !e.altKey);
+            if (L.type === 'text') {
+                var k = nw / drag.start.w;
+                L.size = clamp(Math.round(drag.start.size * (e.shiftKey ? k : 1)), 8, 400);
+                nh = L.h;
+            } else if (keep) {
+                var ratio = drag.start.h / drag.start.w;
+                if (nw * ratio > nh) nh = nw * ratio; else nw = nh / ratio;
+            }
+            var cxL = ox + drag.sx * nw / 2, cyL = L.type === 'text' ? 0 : oy + drag.sy * nh / 2;
+            var a = L.rot * Math.PI / 180;
+            L.x = Math.round(L.x + cxL * Math.cos(a) - cyL * Math.sin(a));
+            L.y = Math.round(L.y + cxL * Math.sin(a) + cyL * Math.cos(a));
+            L.w = Math.round(nw); if (L.type !== 'text') L.h = Math.round(nh);
+        }
+        render();
+        renderPropsValues();
+    });
+    function endDrag() {
+        if (!drag) return;
+        drag = null; guides = [];
+        commit(); render(); renderProps();
+    }
+    overlay.addEventListener('pointerup', endDrag);
+    overlay.addEventListener('pointercancel', endDrag);
+    overlay.addEventListener('dblclick', function () {
+        var l = selected();
+        if (l && l.type === 'text') { showTab('props'); var t = $('[data-props] textarea'); if (t) { t.focus(); t.select(); } }
+    });
+
+    // Keyboard (when the editor has focus and you're not typing in a field)
+    document.addEventListener('keydown', function (e) {
+        var t = e.target, typing = t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName);
+        var mod = e.ctrlKey || e.metaKey;
+        if (mod && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
+        if (mod && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); return; }
+        if (typing) return;
+        var l = selected();
+        if (!l) return;
+        if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(l); return; }
+        if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); removeLayer(l); return; }
+        if (e.key === 'Escape') { select(null); return; }
+        if (e.key === ']') { move(l, 1); return; }
+        if (e.key === '[') { move(l, -1); return; }
+        var step = e.shiftKey ? 10 : 1, d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+        if (d && !l.locked) { e.preventDefault(); l.x += d[0]; l.y += d[1]; render(); renderPropsValues(); commitSoon(); }
+    });
+
+    /* =====================================================================
+       Layer operations
+       ===================================================================== */
+    function addLayer(l) {
+        // stagger new layers slightly so they don't stack exactly
+        var same = state.layers.filter(function (o) { return o.x === l.x && o.y === l.y; }).length;
+        l.x += same * 24; l.y += same * 24;
+        state.layers.push(l);
+        selId = l.id;
+        commit(); refreshAll(); showTab('props');
+    }
+    function removeLayer(l) {
+        state.layers = state.layers.filter(function (o) { return o !== l; });
+        if (selId === l.id) selId = null;
+        commit(); refreshAll();
+    }
+    function duplicate(l) {
+        var c = JSON.parse(JSON.stringify(l));
+        c.id = uid(); c.x += 24; c.y += 24; c.name = l.name + ' copy';
+        state.layers.splice(state.layers.indexOf(l) + 1, 0, c);
+        selId = c.id;
+        commit(); refreshAll();
+    }
+    function move(l, dir) {
+        var i = state.layers.indexOf(l), j = clamp(i + dir, 0, state.layers.length - 1);
+        if (i === j) return;
+        state.layers.splice(i, 1); state.layers.splice(j, 0, l);
+        commit(); refreshAll();
+    }
+    function select(id) {
+        selId = id;
+        renderLayers(); renderProps(); render();
+        if (id) showTab('props');
+    }
+
+    /* =====================================================================
+       Layers panel
+       ===================================================================== */
+    function layerThumb(l) {
+        var t = el('span', { class: 'cbld-layer-thumb', 'aria-hidden': 'true' });
+        if (l.type === 'image' && l.src) t.appendChild(el('img', { src: images[l.src] ? images[l.src].shown : l.src, alt: '' }));
+        else if (l.type === 'emoji') t.textContent = l.char;
+        else if (l.type === 'text') t.textContent = 'T';
+        else t.textContent = '■';
+        return t;
+    }
+    function layerLabel(l) {
+        if (l.type === 'text') return fillName(l.text).split('\n')[0].slice(0, 40) || 'Text';
+        return l.name;
+    }
+    function renderLayers() {
+        var list = $('[data-layers]');
+        list.textContent = '';
+        state.layers.slice().reverse().forEach(function (l) {
+            var row = el('li', { class: 'cbld-layer' + (l.id === selId ? ' selected' : '') + (l.hidden ? ' is-hidden' : ''), onclick: function (e) {
+                if (e.target.closest('button')) return; select(l.id);
+            } }, [layerThumb(l), el('span', { class: 'cbld-layer-name', text: layerLabel(l) })]);
+            var btns = el('span', { class: 'cbld-layer-btns' });
+            btns.appendChild(iconBtn('eye', l.hidden ? 'Show' : 'Hide', function () { l.hidden = !l.hidden; commit(); refreshAll(); }, !l.hidden));
+            btns.appendChild(iconBtn('lock', l.locked ? 'Unlock' : 'Lock', function () { l.locked = !l.locked; commit(); refreshAll(); }, l.locked));
+            btns.appendChild(iconBtn('up', 'Bring forward', function () { move(l, 1); }));
+            btns.appendChild(iconBtn('down', 'Send backward', function () { move(l, -1); }));
+            btns.appendChild(iconBtn('trash', 'Delete layer', function () { removeLayer(l); }));
+            row.appendChild(btns);
+            list.appendChild(row);
+        });
+    }
+
+    /* =====================================================================
+       Property panels
+       ===================================================================== */
+    function field(label, input, cls) { return el('label', { class: 'cbld-field' + (cls ? ' ' + cls : '') }, [label, input]); }
+    function bind(obj, key, input, opts2) {
+        opts2 = opts2 || {};
+        var isCheck = input.type === 'checkbox';
+        var read = function () { return isCheck ? input.checked : (input.type === 'range' || input.type === 'number') ? Number(input.value) : input.value; };
+        if (isCheck) input.checked = !!obj[key]; else input.value = obj[key] === undefined || obj[key] === null ? '' : obj[key];
+        input.dataset.key = key;
+        input.addEventListener(isCheck || input.tagName === 'SELECT' ? 'change' : 'input', function () {
+            obj[key] = read();
+            if (opts2.after) opts2.after();
+            render();
+            if (isCheck || input.tagName === 'SELECT' || opts2.rerender) { commit(); if (opts2.rerender) opts2.rerender(); }
+            else commitSoon();
+            if (opts2.layers) renderLayers();
+        });
+        return input;
+    }
+    function range(obj, key, min, max, step, suffix, o) {
+        var inp = el('input', { type: 'range', min: min, max: max, step: step || 1 });
+        var out = el('output');
+        var sync = function () { out.textContent = Math.round(Number(inp.value)) + (suffix || ''); };
+        bind(obj, key, inp, Object.assign({}, o || {}, { after: function () { sync(); if (o && o.after) o.after(); } }));
+        sync();
+        inp.addEventListener('input', sync);
+        var row = el('span', { class: 'cbld-range-row' }, [inp, out]);
+        row.dataset.key = key;
+        return row;
+    }
+    function number(obj, key) { return bind(obj, key, el('input', { type: 'number', step: 1 })); }
+    function pick(obj, key, options, o) {
+        var s = el('select');
+        options.forEach(function (op) { s.appendChild(el('option', { value: op[0], text: op[1] })); });
+        return bind(obj, key, s, o);
+    }
+    function colour(obj, key) { return bind(obj, key, el('input', { type: 'color' })); }
+    function check(obj, key, label, o) { return el('label', { class: 'cbld-field check' }, [bind(obj, key, el('input', { type: 'checkbox' }), o), label]); }
+    function seg(obj, key, options, o) {
+        var box = el('span', { class: 'cbld-seg', role: 'group' });
+        options.forEach(function (op) {
+            box.appendChild(el('button', { type: 'button', class: obj[key] === op[0] ? 'on' : '', text: op[1], onclick: function () {
+                obj[key] = op[0];
+                $$('button', box).forEach(function (b) { b.classList.remove('on'); });
+                this.classList.add('on');
+                render(); commit(); if (o && o.rerender) o.rerender();
+            } }));
+        });
+        return box;
+    }
+
+    function renderProps() {
+        var box = $('[data-props]');
+        box.textContent = '';
+        var l = selected();
+        if (!l) {
+            box.appendChild(el('p', { class: 'cbld-empty', text: 'Nothing selected. Click something on the cover, or pick a layer from the list.' }));
+            return;
+        }
+        var typeName = { image: 'Image', text: 'Text', shape: 'Shape', emoji: 'Emoji' }[l.type];
+        box.appendChild(el('div', { class: 'cbld-props-head' }, [el('h3', { text: typeName })]));
+        var f = el('div', { class: 'cbld-fields' });
+        var rer = { rerender: renderProps };
+
+        if (l.type === 'text') {
+            var ta = el('textarea', { rows: 3 });
+            f.appendChild(field('Text', bind(l, 'text', ta, { layers: true }), 'wide'));
+            f.appendChild(el('p', { class: 'text-small text-muted wide', style: 'grid-column:1/-1;margin:-.4rem 0 0', text: '{name} becomes this book or shelf\'s name.' }));
+            var fontSel = pick(l, 'font', Object.keys(FONTS).map(function (k) { return [k, FONTS[k].label]; }), { after: function () { ensureFont(l.font, l.weight); } });
+            f.appendChild(field('Font', fontSel));
+            f.appendChild(field('Weight', pick(l, 'weight', [[400, 'Regular'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold']].map(function (o) { return [String(o[0]), o[1]]; }), { after: function () { l.weight = Number(l.weight); ensureFont(l.font, l.weight); } })));
+            f.appendChild(field('Size', range(l, 'size', 10, 240, 1, 'px')));
+            f.appendChild(field('Box width', range(l, 'w', 60, W, 1, 'px')));
+            f.appendChild(field('Align', seg(l, 'align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']])));
+            var auto = el('input', { type: 'checkbox' }); auto.checked = l.color === 'auto';
+            var col = el('input', { type: 'color' }); col.value = l.color === 'auto' ? textColour(l) : l.color; col.disabled = l.color === 'auto';
+            auto.addEventListener('change', function () { l.color = auto.checked ? 'auto' : col.value; col.disabled = auto.checked; render(); commit(); });
+            col.addEventListener('input', function () { l.color = col.value; render(); commitSoon(); });
+            f.appendChild(field('Colour', col));
+            f.appendChild(el('label', { class: 'cbld-field check' }, [auto, 'Automatic colour']));
+            f.appendChild(field('Letter spacing', range(l, 'spacing', -5, 30, 1, 'px')));
+            f.appendChild(field('Line height', range(l, 'lineHeight', 80, 200, 5, '%')));
+            f.appendChild(check(l, 'upper', 'Uppercase'));
+        } else if (l.type === 'image') {
+            f.appendChild(field('Backing', pick(l, 'backing', [['none', 'None'], ['rounded', 'Rounded square'], ['circle', 'Circle']], rer)));
+            if (l.backing !== 'none') {
+                f.appendChild(field('Backing colour', colour(l, 'backingColor')));
+                f.appendChild(field('Backing opacity', range(l, 'backingAlpha', 0, 100, 1, '%')));
+                f.appendChild(field('Backing padding', range(l, 'backingPad', 0, 80, 1, '%')));
+            }
+            f.appendChild(check(l, 'tint', 'Single colour', rer));
+            if (l.tint) f.appendChild(field('Colour', colour(l, 'tintColor')));
+        } else if (l.type === 'emoji') {
+            var e = el('input', { type: 'text', maxlength: 16 });
+            f.appendChild(field('Emoji', bind(l, 'char', e, { layers: true }), 'wide'));
+            var picks = el('div', { class: 'cbld-emoji-picks' });
+            '📚 📘 📗 📕 🖥️ 🗄️ 🌐 🔒 🛡️ 🐳 ⚙️ 🔧 🧰 📦 🚀 💾 🧠 📡 🔌 🏠 🎬 🎵 📷 🧪 ☁️ ⚡ 🧭 📝 💡 🔥 🧩 🗺️'.split(' ').forEach(function (ch) {
+                picks.appendChild(el('button', { type: 'button', text: ch, 'aria-label': 'Use ' + ch, onclick: function () { l.char = ch; e.value = ch; render(); commit(); renderLayers(); } }));
+            });
+            f.appendChild(picks);
+        } else if (l.type === 'shape') {
+            f.appendChild(field('Shape', pick(l, 'shape', [['roundrect', 'Rounded rectangle'], ['rect', 'Rectangle'], ['circle', 'Circle / ellipse'], ['pill', 'Pill'], ['line', 'Line']], rer)));
+            f.appendChild(field('Fill', colour(l, 'fill')));
+            f.appendChild(field('Fill opacity', range(l, 'fillAlpha', 0, 100, 1, '%')));
+            if (l.shape !== 'line') {
+                f.appendChild(field('Border', colour(l, 'stroke')));
+                f.appendChild(field('Border width', range(l, 'strokeWidth', 0, 30, 1, 'px')));
+            }
+            if (l.shape === 'roundrect') f.appendChild(field('Corner radius', range(l, 'radius', 0, 200, 1, 'px')));
+        }
+
+        // Common
+        f.appendChild(field('X', number(l, 'x')));
+        f.appendChild(field('Y', number(l, 'y')));
+        if (l.type !== 'text') {
+            f.appendChild(field('Width', number(l, 'w')));
+            f.appendChild(field('Height', number(l, 'h')));
+        }
+        f.appendChild(field('Rotation', range(l, 'rot', -180, 180, 1, '°')));
+        f.appendChild(field('Opacity', range(l, 'opacity', 0, 100, 1, '%')));
+        f.appendChild(check(l, 'shadow', 'Drop shadow'));
+        box.appendChild(f);
+
+        var acts = el('div', { class: 'cbld-props-actions' });
+        acts.appendChild(el('button', { type: 'button', class: 'button outline', text: 'Centre', onclick: function () { l.x = W / 2; l.y = H / 2; commit(); render(); renderPropsValues(); } }));
+        acts.appendChild(el('button', { type: 'button', class: 'button outline', text: 'Duplicate', onclick: function () { duplicate(l); } }));
+        if (l.type === 'image' && l.lib) acts.appendChild(el('button', { type: 'button', class: 'button outline', text: 'Replace icon', onclick: function () { showTab('add'); $('[data-query]').focus(); } }));
+        acts.appendChild(el('button', { type: 'button', class: 'button outline', text: 'Delete', onclick: function () { removeLayer(l); } }));
+        box.appendChild(acts);
+    }
+    // Update just the numbers while dragging (rebuilding the form would steal focus)
+    function renderPropsValues() {
+        var l = selected();
+        if (!l) return;
+        $$('[data-props] [data-key]').forEach(function (inp) {
+            var k = inp.dataset.key;
+            if (inp.classList && inp.classList.contains('cbld-range-row')) {
+                var r = $('input', inp), o = $('output', inp);
+                r.value = l[k]; o.textContent = Math.round(l[k]) + (o.textContent.replace(/^-?[\d.]+/, ''));
+            } else if (inp.type === 'number' && document.activeElement !== inp) inp.value = Math.round(l[k]);
+        });
+    }
+
+    /* =====================================================================
+       Background panel
+       ===================================================================== */
+    var PRESETS = [
+        ['Midnight', '#1e2a4a', '#0b1020'], ['Ocean', '#0ea5e9', '#1e3a8a'], ['Forest', '#16a34a', '#064e3b'],
+        ['Sunset', '#f97316', '#be123c'], ['Grape', '#8b5cf6', '#4c1d95'], ['Slate', '#64748b', '#1e293b'],
+        ['Ember', '#ef4444', '#7c2d12'], ['Teal', '#14b8a6', '#134e4a'], ['Gold', '#f59e0b', '#92400e'],
+        ['Rose', '#ec4899', '#831843'], ['Snow', '#f8fafc', '#cbd5e1'], ['Graphite', '#374151', '#111827']
+    ];
+    function renderBg() {
+        var b = state.bg, f = $('[data-bg-fields]'), pf = $('[data-bg-photo-fields]');
+        f.textContent = ''; pf.textContent = '';
+        var rer = { rerender: renderBg };
+        f.appendChild(field('Style', pick(b, 'style', [['linear', 'Gradient'], ['radial', 'Glow'], ['solid', 'Solid']], rer)));
+        f.appendChild(field('Colour 1', colour(b, 'c1')));
+        if (b.style !== 'solid') f.appendChild(field('Colour 2', colour(b, 'c2')));
+        if (b.style === 'linear') f.appendChild(field('Angle', range(b, 'angle', 0, 360, 5, '°')));
+        f.appendChild(field('Pattern', pick(b, 'pattern', [['none', 'None'], ['dots', 'Dots'], ['grid', 'Grid'], ['diagonal', 'Diagonal lines'], ['waves', 'Waves'], ['circuit', 'Circuit'], ['bubbles', 'Bubbles']], rer)));
+        if (b.pattern !== 'none') f.appendChild(field('Pattern strength', range(b, 'patternAlpha', 2, 40, 1, '%')));
+        $('[data-act="bg-clear"]').hidden = !b.image;
+        if (b.image) {
+            pf.appendChild(field('Darken', range(b, 'imageDim', 0, 85, 1, '%')));
+            pf.appendChild(field('Blur', range(b, 'imageBlur', 0, 30, 1, 'px')));
+        }
+    }
+    (function presets() {
+        var box = $('[data-presets]');
+        var list = [['This shelf', hsl2hex(CFG.hue, 55, 46), hsl2hex((CFG.hue + 40) % 360, 60, 28)]];
+        (CFG.shelfHues || []).filter(function (h) { return h !== CFG.hue; }).slice(0, 6).forEach(function (h) {
+            list.push(['Shelf colour', hsl2hex(h, 55, 46), hsl2hex((h + 40) % 360, 60, 28)]);
+        });
+        list.concat(PRESETS).forEach(function (p) {
+            box.appendChild(el('button', { type: 'button', class: 'cbld-swatch', title: p[0], 'aria-label': p[0],
+                style: 'background:linear-gradient(135deg,' + p[1] + ',' + p[2] + ')',
+                onclick: function () { state.bg.c1 = p[1]; state.bg.c2 = p[2]; if (state.bg.style === 'solid') state.bg.style = 'linear'; commit(); renderBg(); render(); } }));
+        });
+    })();
+    $('[data-act="bg-clear"]').addEventListener('click', function () { state.bg.image = null; commit(); renderBg(); render(); });
+
+    /* =====================================================================
+       Icon libraries
+       ===================================================================== */
+    var LIBS = {
+        dashboard: {
+            label: 'Dashboard Icons', base: 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/',
+            index: 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/tree.json', credit: 'Dashboard Icons by homarr-labs (jsDelivr).',
+            parse: function (tree) {
+                var seen = {};
+                (tree.svg || []).forEach(function (f) { seen[f.replace(/\.svg$/, '')] = 'svg'; });
+                (tree.png || []).forEach(function (f) { var n = f.replace(/\.png$/, ''); if (!seen[n]) seen[n] = 'png'; });
+                return Object.keys(seen).sort().map(function (n) { return { id: n, name: n.replace(/-/g, ' '), ext: seen[n] }; });
+            },
+            url: function (i) { return this.base + i.ext + '/' + i.id + '.' + i.ext; },
+            fallback: function (i) { return this.base + 'png/' + i.id + '.png'; }
+        },
+        selfhst: {
+            label: 'selfh.st Icons', base: 'https://cdn.jsdelivr.net/gh/selfhst/icons/',
+            index: 'https://cdn.jsdelivr.net/gh/selfhst/icons/index.json', credit: 'selfh.st/icons (jsDelivr).',
+            parse: function (list) {
+                return list.map(function (i) { return { id: i.Reference, name: i.Name, ext: i.SVG === 'Yes' ? 'svg' : 'png', light: i.Light === 'Yes', dark: i.Dark === 'Yes', tags: (i.Tags || '').toLowerCase() }; });
+            },
+            url: function (i, v) { var s = (v === 'light' && i.light) ? '-light' : (v === 'dark' && i.dark) ? '-dark' : ''; return this.base + i.ext + '/' + i.id + s + '.' + i.ext; },
+            fallback: function (i) { return this.base + 'png/' + i.id + '.png'; }
+        }
+    };
+    var SUGGEST = ['proxmox', 'docker', 'linux', 'ubuntu-linux', 'debian-linux', 'ubuntu', 'debian', 'jellyfin', 'plex', 'emby', 'traefik', 'nginx',
+        'cloudflare', 'authentik', 'home-assistant', 'truenas', 'unraid', 'synology', 'portainer', 'grafana', 'prometheus', 'uptime-kuma',
+        'gitlab', 'github', 'gitea', 'nextcloud', 'vaultwarden', 'bitwarden', 'pi-hole', 'adguard-home', 'wireguard', 'tailscale', 'crowdsec',
+        'homarr', 'bookstack', 'ansible', 'kubernetes', 'microsoft', 'microsoft-365', 'windows', 'powershell', 'apple', 'android',
+        'raspberry-pi', 'mailcow', 'immich', 'paperless-ngx', 'sonarr', 'radarr', 'overseerr', 'jellyseerr'];
+    var lib = 'dashboard', variant = '', indexes = {}, searchTimer;
+
+    function openLib(key) {
+        lib = key;
+        $$('[data-lib]').forEach(function (b) { b.classList.toggle('active', b.dataset.lib === key); });
+        $('[data-variant]').hidden = key !== 'selfhst';
+        $('[data-lib-credit]').textContent = LIBS[key].credit;
+        if (indexes[key]) return search();
+        $('[data-lib-info]').textContent = 'Loading ' + LIBS[key].label + '…';
+        fetch(LIBS[key].index).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(function (d) { indexes[key] = LIBS[key].parse(d); search(); })
+            .catch(function () { $('[data-lib-info]').textContent = 'Could not load ' + LIBS[key].label + '. Check the connection and try again.'; });
+    }
+    function search() {
+        var list = indexes[lib];
+        if (!list) return;
+        var q = $('[data-query]').value.trim().toLowerCase().replace(/\s+/g, ' '), qc = q.replace(/[\s_-]/g, '');
+        var hits;
+        if (!q) {
+            var byId = {}; list.forEach(function (i) { byId[i.id] = i; });
+            hits = SUGGEST.map(function (id) { return byId[id]; }).filter(Boolean);
+        } else {
+            hits = list.filter(function (i) {
+                var hay = (i.id + ' ' + i.name + ' ' + (i.tags || '')).toLowerCase();
+                return hay.indexOf(q) > -1 || hay.replace(/[\s_-]/g, '').indexOf(qc) > -1;
+            }).sort(function (a, b) { return (a.id.indexOf(qc) === 0 ? 0 : 1) - (b.id.indexOf(qc) === 0 ? 0 : 1) || a.id.length - b.id.length; });
+        }
+        $('[data-lib-info]').textContent = !q ? 'Popular homelab icons. Search all ' + list.length.toLocaleString() + '.'
+            : hits.length ? (hits.length > 96 ? 'Showing 96 of ' + hits.length.toLocaleString() + ' matches' : hits.length + (hits.length === 1 ? ' match' : ' matches'))
+            : 'No icons match “' + q + '”. Try another name, or upload your own.';
+        var box = $('[data-results]');
+        box.textContent = '';
+        hits.slice(0, 96).forEach(function (item) {
+            var L = LIBS[lib], img = el('img', { loading: 'lazy', alt: '', src: L.url(item, variant) });
+            img.onerror = function () { img.onerror = null; img.src = L.fallback(item); };
+            box.appendChild(el('button', { type: 'button', class: 'cbld-result', title: item.name, 'aria-label': item.name, onclick: function () { useIcon(item); } },
+                [img, el('span', { text: item.name })]));
+        });
+    }
+    function useIcon(item) {
+        var L = LIBS[lib], src = L.url(item, variant), s = selected();
+        if (s && s.type === 'image') {
+            s.src = src; s.fallback = L.fallback(item); s.lib = lib; s.libId = item.id; s.name = item.name; s.fitOnLoad = true;
+            var keep = Math.max(s.w, s.h); s.w = s.h = keep;
+            commit(); refreshAll();
+        } else {
+            addLayer(newImage(src, item.name, { fallback: L.fallback(item), lib: lib, libId: item.id }));
+        }
+    }
+    $$('[data-lib]').forEach(function (b) { b.addEventListener('click', function () { openLib(b.dataset.lib); }); });
+    $('[data-query]').addEventListener('input', function () { clearTimeout(searchTimer); searchTimer = setTimeout(search, 150); });
+    $('[data-variant]').addEventListener('change', function (e) { variant = e.target.value; search(); });
+
+    /* =====================================================================
+       Uploads (layer or background) + drag & drop
+       ===================================================================== */
+    function readFile(file, cb) {
+        if (!file || !/^image\//.test(file.type)) { status('Choose an image file (PNG, JPG, WebP, SVG or GIF).', 'neg'); return; }
+        if (file.size > 6 * 1024 * 1024) { status('That image is over 6 MB. Try a smaller one.', 'neg'); return; }
+        var r = new FileReader();
+        r.onload = function () { status(''); cb(r.result, file.name.replace(/\.[^.]+$/, '')); };
+        r.readAsDataURL(file);
+    }
+    $('[data-upload="layer"]').addEventListener('change', function (e) {
+        readFile(e.target.files[0], function (data, name) { addLayer(newImage(data, name || 'Image')); });
+        e.target.value = '';
+    });
+    $('[data-upload="bg"]').addEventListener('change', function (e) {
+        readFile(e.target.files[0], function (data) { state.bg.image = data; if (state.bg.pattern !== 'none') state.bg.pattern = 'none'; commit(); renderBg(); render(); });
+        e.target.value = '';
+    });
+    var drop = $('[data-drop]');
+    ['dragenter', 'dragover'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('dragging'); }); });
+    ['dragleave', 'drop'].forEach(function (t) { drop.addEventListener(t, function (e) { e.preventDefault(); drop.classList.remove('dragging'); }); });
+    drop.addEventListener('drop', function (e) { readFile(e.dataTransfer.files[0], function (data, name) { addLayer(newImage(data, name || 'Image')); }); });
+
+    $$('[data-add]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var t = b.dataset.add;
+            addLayer(t === 'text' ? newText(state.layers.some(function (l) { return l.type === 'text'; }) ? 'New text' : '{name}') : t === 'shape' ? newShape() : newEmoji(ICON));
+        });
+    });
+
+    /* =====================================================================
+       Templates (built-in starters + shared, stored on the server)
+       ===================================================================== */
+    function thumb(design) {
+        var c = el('canvas', { width: W, height: H });
+        renderTo(c.getContext('2d'), design);
+        return c;
+    }
+    function applyDesign(design) {
+        var d = JSON.parse(JSON.stringify(design));
+        d.layers.forEach(function (l) { l.id = uid(); });
+        state = d; selId = null;
+        commit(); refreshAll();
+        status('Template applied. Undo brings back your previous design.');
+    }
+    function renderStarters() {
+        var box = $('[data-starters]');
+        box.textContent = '';
+        STARTERS.forEach(function (s) {
+            var d = s.make();
+            var b = el('button', { type: 'button', class: 'cbld-tpl', onclick: function () { applyDesign(s.make()); } }, [thumb(d), el('span', { text: s.name })]);
+            box.appendChild(b);
+        });
+    }
+    var savedTemplates = [];
+    function loadSaved() {
+        var box = $('[data-saved]');
+        fetch(CFG.templatesUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+            .then(function (r) { return r.ok ? r.json() : []; })
+            .then(function (list) {
+                savedTemplates = list || [];
+                box.textContent = '';
+                if (!savedTemplates.length) { box.appendChild(el('p', { class: 'text-small text-muted', style: 'grid-column:1/-1;margin:0', text: 'No shared templates yet.' })); return; }
+                savedTemplates.forEach(function (t) {
+                    var b = el('button', { type: 'button', class: 'cbld-tpl', title: 'By ' + t.by, onclick: function (e) {
+                        if (e.target.closest('.cbld-tpl-del')) return; applyDesign(t.design);
+                    } }, [thumb(t.design), el('span', { text: t.name })]);
+                    if (CFG.canTemplates) {
+                        b.appendChild(el('span', { class: 'cbld-tpl-del', role: 'button', tabindex: '0', 'aria-label': 'Delete template ' + t.name, text: '×', onclick: function () {
+                            if (!confirm('Delete the template “' + t.name + '” for everyone?')) return;
+                            post(CFG.templatesUrl + '/' + encodeURIComponent(t.id) + '/delete', new FormData()).then(loadSaved);
+                        } }));
+                    }
+                    box.appendChild(b);
+                });
+            })
+            .catch(function () { box.textContent = ''; box.appendChild(el('p', { class: 'text-small text-muted', text: 'Could not load shared templates.' })); });
+    }
+    function post(url, fd) {
+        fd.append('_token', TOKEN);
+        return fetch(url, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-CSRF-TOKEN': TOKEN, Accept: 'application/json' } })
+            .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.message || ('HTTP ' + r.status)); return j; }); });
+    }
+    var tplForm = $('[data-save-tpl]');
+    if (tplForm) {
+        tplForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var input = $('input', tplForm), name = input.value.trim();
+            if (!name) return;
+            // store the real name as {name} so the template works for any book
+            var d = JSON.parse(snapshot());
+            d.layers.forEach(function (l) { if (l.type === 'text' && CFG.name) l.text = l.text.split(CFG.name).join('{name}'); });
+            var fd = new FormData(); fd.append('name', name); fd.append('design', JSON.stringify(d));
+            status('Saving template…');
+            post(CFG.templatesUrl, fd).then(function () { input.value = ''; status('Template “' + name + '” saved for everyone.', 'pos'); loadSaved(); })
+                .catch(function (err) { status('Could not save the template: ' + err.message, 'neg'); });
+        });
+    }
+
+    /* =====================================================================
+       Tabs, options, export
+       ===================================================================== */
+    function showTab(name) {
+        $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === name; b.classList.toggle('active', on); b.setAttribute('aria-selected', String(on)); });
+        $$('[data-panel]').forEach(function (p) { p.hidden = p.dataset.panel !== name; });
+        if (name === 'templates' && !showTab.loaded) { showTab.loaded = true; renderStarters(); loadSaved(); }
+    }
+    $$('[data-tab]').forEach(function (b) { b.addEventListener('click', function () { showTab(b.dataset.tab); }); });
+    $('[data-opt="crop"]').addEventListener('change', function (e) { opts.crop = e.target.checked; drawOverlay(); });
+    $('[data-opt="snap"]').addEventListener('change', function (e) { opts.snap = e.target.checked; });
+    window.addEventListener('resize', function () { drawOverlay(); });
+
+    function exportBlob(cb) {
+        var c = el('canvas', { width: W, height: H });
+        renderTo(c.getContext('2d'), state);
+        try {
+            c.toBlob(function (b) { if (b) cb(b); else status('Could not create the image.', 'neg'); }, 'image/png');
+        } catch (e) { status('One of the images can’t be exported because its server blocks it. Replace it or upload a copy.', 'neg'); }
+    }
+    $('[data-act="undo"]').addEventListener('click', undo);
+    $('[data-act="redo"]').addEventListener('click', redo);
+    $('[data-act="download"]').addEventListener('click', function () {
+        exportBlob(function (blob) {
+            var a = el('a', { href: URL.createObjectURL(blob), download: (CFG.slug || 'cover') + '-cover.png' });
+            document.body.appendChild(a); a.click(); a.remove();
+            setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+        });
+    });
+    $('[data-act="save"]').addEventListener('click', function () {
+        var btn = this;
+        btn.disabled = true;
+        status('Saving cover…');
+        exportBlob(function (blob) {
+            var fd = new FormData(); fd.append('image', blob, 'cover.png');
+            post(CFG.saveUrl, fd).then(function (j) {
+                btn.disabled = false;
+                var s = $('[data-status]');
+                s.className = 'cbld-status text-small text-pos';
+                s.textContent = 'Cover saved. ';
+                s.appendChild(el('a', { href: j.url, text: 'View ' + (CFG.type === 'book' ? 'book' : 'shelf') }));
+                var cur = $('[data-current]');
+                if (cur && j.cover) cur.replaceWith(el('img', { src: j.cover + '?v=' + Date.now(), alt: 'Current cover', 'data-current': '' }));
+            }).catch(function (err) { btn.disabled = false; status('Could not save the cover: ' + err.message, 'neg'); });
+        });
+    });
+
+    function refreshAll() {
+        state.layers.forEach(function (l) { if (l.type === 'text') ensureFont(l.font, l.weight); });
+        renderLayers(); renderProps(); renderBg(); render(); syncToolbar();
+    }
+
+    /* =====================================================================
+       Start
+       ===================================================================== */
+    try { state = JSON.parse(localStorage.getItem(STORE_KEY) || 'null'); } catch (e) { state = null; }
+    if (!state || !state.bg || !Array.isArray(state.layers)) state = STARTERS[1].make();
+    lastSnap = snapshot();
+    refreshAll();
+    showTab('add');
+    openLib('dashboard');
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
+})();
