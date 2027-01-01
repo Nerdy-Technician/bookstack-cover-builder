@@ -9,6 +9,8 @@
         'emoji' => $emoji, 'hue' => $hue, 'shelfHues' => $shelfHues,
         'saveUrl' => url('/covers/' . $type . '/' . $entity->id), 'templatesUrl' => url('/covers/templates'),
         'backUrl' => $entity->getUrl(), 'canTemplates' => $canTemplates,
+        'savedDesign' => $savedDesign, 'keywords' => $keywords, 'targets' => $targets,
+        'coversUrl' => url('/covers'), 'typeLabel' => $type === 'book' ? 'book' : 'shelf',
     ];
 @endphp
 
@@ -45,7 +47,11 @@
             <div class="cbld-layers card">
                 <div class="cbld-panel-head">
                     <h2 class="list-heading">Layers</h2>
-                    <span class="text-small text-muted">Top of the list is in front</span>
+                    <span class="cbld-layer-tools">
+                        <button type="button" class="cbld-link" data-act="copy" title="Copy layer (Ctrl+C)">Copy</button>
+                        <button type="button" class="cbld-link" data-act="paste" title="Paste layer (Ctrl+V), also works on other covers">Paste</button>
+                        <span class="text-small text-muted">Top of the list is in front</span>
+                    </span>
                 </div>
                 <ol class="cbld-layer-list" data-layers></ol>
             </div>
@@ -104,10 +110,30 @@
             </section>
 
             <section class="card cbld-panel" data-panel="templates" hidden>
+                <div data-saved-design hidden>
+                    <h3 class="cbld-sub mt-none">Last saved design</h3>
+                    <div class="cbld-templates" data-saved-design-slot></div>
+                </div>
                 <h3 class="cbld-sub mt-none">Start from</h3>
                 <div class="cbld-templates" data-starters></div>
                 <h3 class="cbld-sub">Shared templates</h3>
                 <div class="cbld-templates" data-saved></div>
+                @if(count($targets))
+                    <h3 class="cbld-sub">Use this design on other {{ $type === 'book' ? 'books' : 'shelves' }}</h3>
+                    <p class="text-small text-muted">Each gets its own name wherever the text says <code>{name}</code> (or this {{ $type === 'book' ? 'book' : 'shelf' }}'s name), and the design is saved as its cover.</p>
+                    <details class="cbld-bulk" data-bulk>
+                        <summary class="button outline">Choose {{ $type === 'book' ? 'books' : 'shelves' }}…</summary>
+                        <div class="cbld-bulk-tools">
+                            <button type="button" class="cbld-link" data-bulk-select="near">Same shelf</button>
+                            <button type="button" class="cbld-link" data-bulk-select="all">All</button>
+                            <button type="button" class="cbld-link" data-bulk-select="none">None</button>
+                        </div>
+                        <ul class="cbld-bulk-list" data-bulk-list></ul>
+                        <label class="cbld-check"><input type="checkbox" data-bulk-emoji checked> Use each one's own emoji for emoji layers</label>
+                        <button type="button" class="button" data-bulk-apply disabled>Apply to 0</button>
+                        <p class="text-small mb-none" data-bulk-status role="status" aria-live="polite"></p>
+                    </details>
+                @endif
                 @if($canTemplates)
                     <form class="cbld-save-tpl" data-save-tpl>
                         <input type="text" maxlength="60" placeholder="Template name" aria-label="Template name" required>

@@ -10,18 +10,24 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
 
 - **Layer editor**: icons, uploaded images, text, shapes and emoji. Drag to move, corner handles to
   resize, top handle to rotate. Snapping guides for the centre, the square thumbnail area and other layers.
-- **Layers panel**: reorder, hide, lock, duplicate and delete.
+- **Layers panel**: reorder, hide, lock, duplicate, delete, and copy/paste between covers.
+- **Align** layers to the cover's edges or centre in one click.
 - **Icon libraries**: about 4,800 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) and
   3,200 [selfh.st Icons](https://github.com/selfhst/icons) (with light/dark variants), searchable by name.
+  Icons matching the book's name and tags are suggested first.
 - **Your own images**: upload or drag a PNG, JPG, WebP, SVG or GIF onto the canvas, as a layer or as a
-  background photo (with darken and blur).
-- **Text**: nine fonts, weight, size, alignment, colour (or automatic contrast), letter spacing, line height, uppercase.
+  background photo (with darken and blur). Round the corners or crop to a circle, and flip.
+- **Text**: nine fonts, weight, size, alignment, colour (or automatic contrast), letter spacing, line height,
+  uppercase, outline, and a highlight box or pill.
 - **Shapes**: rectangle, rounded rectangle, circle, pill and line with fill, opacity and border.
 - **Backgrounds**: gradient, glow or solid; patterns (dots, grid, lines, waves, circuit, bubbles); one-click
   presets including a colour generated for each shelf, so books on the same shelf can match.
 - **Templates**: six built-in starting layouts, plus shared templates anyone with edit rights can save and
   reuse. Text containing `{name}` becomes each book's name.
-- **Undo and redo** (Ctrl+Z / Ctrl+Shift+Z), keyboard nudging, Delete, Ctrl+D to duplicate.
+- **Use a design on other books or shelves**: tick the ones you want (same-shelf books are listed first) and
+  each gets its own name and, optionally, its own emoji.
+- **Designs are saved with the cover**, so Redesign reopens the layers from any browser.
+- **Undo and redo** (Ctrl+Z / Ctrl+Shift+Z), keyboard nudging, Delete, Ctrl+D to duplicate, Ctrl+C / Ctrl+V.
 - **Save as cover** through BookStack's own cover handling (it appears in the audit log like any edit),
   or **Download PNG**.
 - A preview of the square crop BookStack uses in book lists, so key details stay visible.
@@ -49,13 +55,13 @@ in the LinuxServer.io image).
 ### 2. Install the module
 
 ```bash
-php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.0.0.zip
+php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.1.0.zip
 ```
 
 With Docker, run it inside the container, for example:
 
 ```bash
-docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.0.0.zip
+docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.1.0.zip
 ```
 
 Or copy this repository's files into `themes/<your theme>/modules/cover-builder/` by hand.
@@ -76,7 +82,7 @@ needs permission to edit all books or all shelves, or the admin "manage app sett
   jsDelivr and, if you pick one of the extra fonts, fonts from Google Fonts. Nothing is loaded from
   them anywhere else in BookStack. The saved cover is a plain PNG stored by BookStack.
 - **Cover size**: covers are exported at 1024×512 and BookStack stores them at 512×256.
-- **Shared templates** are stored in `themes/<your theme>/cover-builder-data/templates.json`, outside
+- **Shared templates and saved designs** are stored in `themes/<your theme>/cover-builder-data/`, outside
   the module folder, so updating the module keeps them.
 - **Your work in progress** is kept in your browser per book, so you can leave and come back.
 
@@ -88,7 +94,7 @@ Run the install command again with the new version's URL, then remove the old mo
 ## Uninstall
 
 Delete `themes/<your theme>/modules/cover-builder/`. Covers you saved stay on your books and shelves.
-Delete `themes/<your theme>/cover-builder-data/` as well to remove shared templates.
+Delete `themes/<your theme>/cover-builder-data/` as well to remove shared templates and saved designs.
 
 ## Credits
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.0
+
+- The editable design is saved with the cover, so **Redesign** reopens your layers from any browser.
+  The Templates tab also offers the last saved design.
+- **Use this design on other books or shelves**: pick from a list (same-shelf books first); each gets its
+  own name, and optionally its own emoji, and is saved as its cover.
+- **Suggested icons** from the book's name and tags appear first in the icon library.
+- **Align** any layer to the cover's left, centre, right, top, middle or bottom. Text aligns by its visible width.
+- **Copy and paste layers**, including between covers (Ctrl+C / Ctrl+V).
+- Images: **corner rounding** (up to a circle crop) and **flip** horizontal/vertical.
+- Text: **outline** and a **highlight** box or pill behind it.
+
 ## 1.0.0
 
 First release.
