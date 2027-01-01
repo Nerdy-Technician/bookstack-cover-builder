@@ -85,7 +85,7 @@
     .cbldx-group { margin-bottom: 1.5rem; }
     .cbldx-group h2 { font-size: 1rem; margin: 0 0 .6rem; display: flex; gap: .5rem; align-items: baseline; }
     .cbldx-group h2 span { font-weight: 400; color: var(--color-text-muted, #777); font-size: .85rem; }
-    .cbldx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+    .cbldx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1.5rem 1.25rem; }
     .cbldx-item { position: relative; display: flex; flex-direction: column; gap: .3rem; }
     .cbldx-item > a { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: .3rem; }
     .cbldx-img { position: relative; display: block; aspect-ratio: 2 / 1; border-radius: 8px; overflow: hidden; border: 1px solid rgba(127,127,127,.2); }
@@ -94,12 +94,25 @@
         color: rgba(255,255,255,.92); background: linear-gradient(135deg, hsl(var(--h) 55% 46%), hsl(calc(var(--h) + 40) 60% 30%)); }
     .cbldx-missing { position: absolute; left: .45rem; bottom: .45rem; padding: .05rem .5rem; border-radius: 999px; font-size: .7rem;
         color: #fff; background: rgba(0,0,0,.55); }
-    .cbldx-item > a:hover .cbldx-img, .cbldx-item.sel .cbldx-img { border-color: var(--color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 35%, transparent); }
-    .cbldx-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cbldx-meta { display: flex; justify-content: space-between; gap: .5rem; font-size: .8rem; }
-    .cbldx-meta a { color: var(--color-primary); }
-    .cbldx-pick { position: absolute; top: .45rem; inset-inline-start: .45rem; z-index: 2; width: 1.15rem; height: 1.15rem; margin: 0; cursor: pointer;
-        accent-color: var(--color-primary); }
+    .cbldx-item > a:hover .cbldx-img, .cbldx-item > a:focus-visible .cbldx-img, .cbldx-item.sel .cbldx-img {
+        border-color: var(--color-primary); box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-primary) 35%, transparent); }
+    /* what clicking does, shown on hover over the cover */
+    .cbldx-act { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0;
+        background: rgba(0,0,0,.45); color: #fff; font-weight: 600; font-size: .9rem; transition: opacity .15s; }
+    .cbldx-act span { padding: .35rem .9rem; border-radius: 999px; background: rgba(0,0,0,.55); border: 1px solid rgba(255,255,255,.35); }
+    .cbldx-item > a:hover .cbldx-act, .cbldx-item > a:focus-visible .cbldx-act { opacity: 1; }
+    .cbldx-name { font-weight: 600; font-size: .95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: .15rem; }
+    .cbldx-meta { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; font-size: .8rem; }
+    .cbldx-meta a { color: var(--color-text-muted, #888); text-decoration: underline; text-decoration-color: rgba(127,127,127,.4); text-underline-offset: 2px; }
+    .cbldx-meta a:hover { color: var(--color-primary); }
+    /* selection checkbox: top-right on a solid chip, only when hovering, selecting, or on touch screens */
+    .cbldx-pickwrap { position: absolute; top: .5rem; inset-inline-end: .5rem; z-index: 3; display: flex; align-items: center; justify-content: center;
+        width: 1.9rem; height: 1.9rem; border-radius: 6px; background: rgba(15,17,23,.78); box-shadow: 0 1px 4px rgba(0,0,0,.35);
+        opacity: 0; transition: opacity .15s; cursor: pointer; margin: 0; }
+    .cbldx-pick { width: 1.05rem; height: 1.05rem; margin: 0; cursor: pointer; accent-color: var(--color-primary); }
+    .cbldx-item:hover .cbldx-pickwrap, .cbldx-item.sel .cbldx-pickwrap, .cbldx-pickwrap:focus-within, [data-covers].selecting .cbldx-pickwrap { opacity: 1; }
+    @media (hover: none) { .cbldx-pickwrap { opacity: 1; } .cbldx-act { display: none; } }
+    @media (prefers-reduced-motion: reduce) { .cbldx-act, .cbldx-pickwrap { transition: none; } }
 </style>
 <script nonce="{{ $cspNonce ?? '' }}">
 (function () {
@@ -134,15 +147,16 @@
         var href = D.base + '/' + type + '/' + r.id;
         var img = r.cover ? el('img', { src: r.cover, alt: '', loading: 'lazy' })
             : el('span', { class: 'cbldx-ph', style: '--h:' + r.hue, text: r.emoji || monogram(r.plain || r.name) });
-        var box = el('span', { class: 'cbldx-img' }, [img, r.cover ? null : el('span', { class: 'cbldx-missing', text: 'No cover' })]);
-        var pick = el('input', { type: 'checkbox', class: 'cbldx-pick', 'aria-label': 'Select ' + r.name, title: 'Select' });
+        var box = el('span', { class: 'cbldx-img' }, [img, r.cover ? null : el('span', { class: 'cbldx-missing', text: 'No cover' }),
+            el('span', { class: 'cbldx-act', 'aria-hidden': 'true' }, [el('span', { text: r.cover ? 'Redesign' : 'Design cover' })])]);
+        var pick = el('input', { type: 'checkbox', class: 'cbldx-pick', 'aria-label': 'Select ' + r.name });
         pick.checked = !!picked[r.id];
         var item = el('div', { class: 'cbldx-item' + (picked[r.id] ? ' sel' : '') }, [
-            pick,
+            el('label', { class: 'cbldx-pickwrap', title: 'Select' }, [pick]),
             el('a', { href: href, title: (r.cover ? 'Redesign' : 'Design') + ' the cover for ' + r.name }, [box, el('span', { class: 'cbldx-name', text: r.name })]),
             el('span', { class: 'cbldx-meta' }, [
                 el('span', { class: 'text-muted', text: r.updated ? 'Updated ' + ago(r.updated) : '' }),
-                el('a', { href: r.url, text: 'Open' })
+                el('a', { href: r.url, text: type === 'book' ? 'Open book' : 'Open shelf' })
             ])
         ]);
         pick.addEventListener('change', function () {
@@ -155,6 +169,7 @@
     function selbar() {
         var ids = Object.keys(picked);
         $('[data-selbar]').hidden = !ids.length;
+        $('[data-covers]').classList.toggle('selecting', ids.length > 0);
         $('[data-selcount]').textContent = ids.length + ' selected';
         var first = ids[0], rest = ids.slice(1);
         $('[data-sel-design]').href = first ? D.base + '/' + type + '/' + first + (rest.length ? '?apply=' + rest.join(',') : '') : '#';

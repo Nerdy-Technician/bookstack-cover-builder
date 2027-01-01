@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+- Covers page: bigger tiles so detailed covers stay readable, the selection checkbox moved to the top-right
+  and only shows on hover (always on touch screens, or once you start selecting), a Design/Redesign label on
+  hover, and a clearer "Open book" / "Open shelf" link.
+
 ## 1.4.1
 
 - **Previews match BookStack**: the book card, list view and phone list previews now use BookStack's real sizes
