@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.3.0
+
+- **Covers page rebuilt**: coverage summary for books and shelves, search, filter (with/without a cover),
+  sort, group books by shelf, generated placeholders, and a run through everything without a cover
+  where each saved cover links to the next.
+- **Select several books** on the Covers page, design one and apply the same design to the rest
+  (they arrive pre-ticked in the editor).
+- **Brand logos**: about 3,500 brand icons from Simple Icons, added in each brand's own colour.
+- **Logo from website**: type a company's domain to fetch its logo on the server, for commercial tools
+  no icon library carries. Quick picks for common IT/MSP tools.
+- **All sources** tab searches every icon library at once.
+- **Show all icons** lists every icon A to Z, loading more as you scroll.
+
 ## 1.2.0
 
 - **Multi-select**: Shift-click, or drag a box on empty space, to select several layers. Move them together,

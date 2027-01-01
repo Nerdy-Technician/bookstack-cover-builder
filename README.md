@@ -16,9 +16,14 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
 - **Live previews** of the cover as a book card and as the square list thumbnail.
 - **Layers panel**: reorder, hide, lock, rename, duplicate, delete, and copy/paste between covers.
 - **Align** layers to the cover's edges or centre in one click.
-- **Icon libraries**: about 4,800 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) and
-  3,200 [selfh.st Icons](https://github.com/selfhst/icons) (with light/dark variants), searchable by name.
-  Recently used icons and icons matching the book's name and tags are shown first.
+- **Icon libraries**: about 4,800 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons),
+  3,200 [selfh.st Icons](https://github.com/selfhst/icons) (with light/dark variants) and 3,500 brand logos from
+  [Simple Icons](https://simpleicons.org/) in each brand's colour. Search one library or all of them, or browse
+  every icon A to Z. Recently used icons and icons matching the book's name and tags are shown first.
+- **Logo from website**: for commercial tools no library carries, type the company's domain and BookStack
+  fetches its logo. Quick picks for common IT/MSP tools.
+- **Covers page**: see which books and shelves have covers, search and filter, group by shelf, work through
+  the ones without a cover one by one, or select several and give them the same design.
 - **Your own images**: upload or drag a PNG, JPG, WebP, SVG or GIF onto the canvas, as a layer or as a
   background photo (with darken and blur). Round the corners or crop to a circle, flip, and adjust
   brightness, contrast, saturation or invert.
@@ -61,13 +66,13 @@ in the LinuxServer.io image).
 ### 2. Install the module
 
 ```bash
-php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.2.0.zip
+php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.3.0.zip
 ```
 
 With Docker, run it inside the container, for example:
 
 ```bash
-docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.2.0.zip
+docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.3.0.zip
 ```
 
 Or copy this repository's files into `themes/<your theme>/modules/cover-builder/` by hand.
@@ -87,6 +92,13 @@ needs permission to edit all books or all shelves, or the admin "manage app sett
 - **Third-party requests**: while the editor is open, your browser loads icon lists and icons from
   jsDelivr and, if you pick one of the extra fonts, fonts from Google Fonts. Nothing is loaded from
   them anywhere else in BookStack. The saved cover is a plain PNG stored by BookStack.
+- **Logo from website** runs on your BookStack server: it requests the company's home page, web manifest
+  and icon files, then falls back to Google's and DuckDuckGo's favicon services. Only people who can edit
+  books or shelves can use it. It only contacts public HTTPS addresses (private and internal addresses are
+  refused, including after redirects), downloads at most 2 MB, accepts only images and caches results for
+  30 days in `themes/<your theme>/cover-builder-data/logos/`. Fetched SVGs are served with a strict
+  Content-Security-Policy so they can't run scripts.
+- Logos and brand icons are trademarks of their owners; use them in line with each brand's guidelines.
 - **Cover size**: covers are exported at 1024×512 and BookStack stores them at 512×256.
 - **Shared templates and saved designs** are stored in `themes/<your theme>/cover-builder-data/`, outside
   the module folder, so updating the module keeps them.
@@ -104,8 +116,9 @@ Delete `themes/<your theme>/cover-builder-data/` as well to remove shared templa
 
 ## Credits
 
-- Icons: [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) by homarr-labs and
-  [selfh.st Icons](https://github.com/selfhst/icons). Check their licences for how you may use them.
+- Icons: [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) by homarr-labs,
+  [selfh.st Icons](https://github.com/selfhst/icons) and [Simple Icons](https://simpleicons.org/).
+  Check their licences for how you may use them.
 - Fonts: [Google Fonts](https://fonts.google.com/).
 
 ## Licence

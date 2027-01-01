@@ -11,6 +11,7 @@
         'backUrl' => $entity->getUrl(), 'canTemplates' => $canTemplates,
         'savedDesign' => $savedDesign, 'keywords' => $keywords, 'targets' => $targets,
         'coversUrl' => url('/covers'), 'typeLabel' => $type === 'book' ? 'book' : 'shelf',
+        'next' => $next, 'preselect' => $preselect, 'logoUrl' => url('/covers/logo'),
     ];
 @endphp
 
@@ -90,21 +91,35 @@
                     <button type="button" class="button outline" data-add="emoji">Emoji</button>
                     <label class="button outline cbld-file">Upload image<input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" data-upload="layer"></label>
                 </div>
-                <h3 class="cbld-sub">Icon libraries</h3>
+                <h3 class="cbld-sub">Icons and logos</h3>
                 <div class="cbld-lib-tabs">
+                    <button type="button" data-lib="all">All sources</button>
                     <button type="button" data-lib="dashboard">Dashboard Icons</button>
                     <button type="button" data-lib="selfhst">selfh.st Icons</button>
+                    <button type="button" data-lib="simple">Brands</button>
+                    <button type="button" data-lib="logo">Logo from website</button>
                 </div>
-                <div class="cbld-search">
+                <div class="cbld-logo" data-logo-panel hidden>
+                    <form class="cbld-search" data-logo-form>
+                        <input type="text" data-logo-domain placeholder="Company website, e.g. datto.com" aria-label="Company website" autocomplete="off">
+                        <button type="submit" class="button outline">Get logo</button>
+                    </form>
+                    <p class="text-small text-muted mb-xs">For commercial tools that aren't in the icon libraries. BookStack fetches the logo from the website and keeps a copy.</p>
+                    <div class="cbld-chips" data-logo-picks aria-label="Common IT and MSP tools"></div>
+                </div>
+                <div class="cbld-search" data-lib-search>
                     <input type="search" data-query placeholder="Search, e.g. proxmox, jellyfin, traefik" aria-label="Search icons">
                     <select data-variant aria-label="Icon variant" hidden>
                         <option value="">Colour</option><option value="light">Light</option><option value="dark">Dark</option>
                     </select>
                 </div>
-                <p class="text-small text-muted mb-xs" data-lib-info></p>
+                <div class="cbld-lib-meta">
+                    <p class="text-small text-muted mb-xs" data-lib-info></p>
+                    <label class="cbld-check" data-browse-wrap><input type="checkbox" data-browse-all> Show all icons</label>
+                </div>
                 <div class="cbld-results" data-results></div>
                 <p class="text-small text-muted mt-xs mb-none" data-lib-credit></p>
-                <p class="text-small text-muted mb-none">Clicking an icon adds it, or replaces the selected icon.</p>
+                <p class="text-small text-muted mb-none">Clicking an icon adds it, or replaces the selected image.</p>
             </section>
 
             <section class="card cbld-panel" data-panel="props" hidden>

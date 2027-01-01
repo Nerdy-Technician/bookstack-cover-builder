@@ -1159,6 +1159,30 @@
             fallback: function (i) { return this.base + 'png/' + i.id + '.png'; }
         }
     };
+    var SI = 'https://cdn.jsdelivr.net/npm/simple-icons@16.42.0/';
+    LIBS.simple = {
+        label: 'Brands', base: SI + 'icons/', index: SI + 'data/simple-icons.json',
+        credit: 'Brand icons from Simple Icons (CC0). Logos are trademarks of their owners.',
+        parse: function (d) {
+            return (d.icons || d).map(function (i) {
+                var slug = i.slug || i.title.toLowerCase().replace(/\+/g, 'plus').replace(/[^a-z0-9]/g, '');
+                var al = i.aliases ? [].concat(i.aliases.aka || [], i.aliases.dup ? i.aliases.dup.map(function (x) { return x.title; }) : []) : [];
+                return { id: slug, name: i.title, ext: 'svg', hex: i.hex, tags: al.join(' ').toLowerCase() };
+            });
+        },
+        url: function (i) { return this.base + i.id + '.svg'; },
+        fallback: function (i) { return this.base + i.id + '.svg'; }
+    };
+    var SOURCE_KEYS = ['dashboard', 'selfhst', 'simple'];
+    // Common IT/MSP tools for "Logo from website" (commercial tools the open libraries don't carry)
+    var LOGO_PICKS = [['Datto RMM', 'datto.com'], ['NinjaOne', 'ninjaone.com'], ['ConnectWise', 'connectwise.com'], ['Kaseya', 'kaseya.com'],
+        ['N-able', 'n-able.com'], ['Huntress', 'huntress.com'], ['SentinelOne', 'sentinelone.com'], ['Sophos', 'sophos.com'],
+        ['Bitdefender', 'bitdefender.com'], ['Microsoft', 'microsoft.com'], ['Rewst', 'rewst.io'], ['HaloPSA', 'halopsa.com'],
+        ['Autotask', 'autotask.net'], ['IT Glue', 'itglue.com'], ['Hudu', 'hudu.com'], ['Pax8', 'pax8.com'], ['Mimecast', 'mimecast.com'],
+        ['Proofpoint', 'proofpoint.com'], ['Duo', 'duo.com'], ['Veeam', 'veeam.com'], ['Acronis', 'acronis.com'], ['ScreenConnect', 'screenconnect.com'],
+        ['Splashtop', 'splashtop.com'], ['Liongard', 'liongard.com'], ['Auvik', 'auvik.com'], ['Keeper', 'keepersecurity.com'],
+        ['WatchGuard', 'watchguard.com'], ['SonicWall', 'sonicwall.com'], ['Barracuda', 'barracuda.com'], ['Cisco Meraki', 'meraki.cisco.com'],
+        ['CIPP', 'cipp.app'], ['Avanan', 'avanan.com']];
     var SUGGEST = ['proxmox', 'docker', 'linux', 'ubuntu-linux', 'debian-linux', 'ubuntu', 'debian', 'jellyfin', 'plex', 'emby', 'traefik', 'nginx',
         'cloudflare', 'authentik', 'home-assistant', 'truenas', 'unraid', 'synology', 'portainer', 'grafana', 'prometheus', 'uptime-kuma',
         'gitlab', 'github', 'gitea', 'nextcloud', 'vaultwarden', 'bitwarden', 'pi-hole', 'adguard-home', 'wireguard', 'tailscale', 'crowdsec',
@@ -1166,25 +1190,43 @@
         'raspberry-pi', 'mailcow', 'immich', 'paperless-ngx', 'sonarr', 'radarr', 'overseerr', 'jellyseerr'];
     var lib = 'dashboard', variant = '', indexes = {}, searchTimer;
 
+    function loadIndex(key) {
+        if (indexes[key]) return Promise.resolve(indexes[key]);
+        return fetch(LIBS[key].index).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+            .then(function (d) { indexes[key] = LIBS[key].parse(d).map(function (i) { i.lib = key; return i; }); return indexes[key]; });
+    }
     function openLib(key) {
         lib = key;
         $$('[data-lib]').forEach(function (b) { b.classList.toggle('active', b.dataset.lib === key); });
-        $('[data-variant]').hidden = key !== 'selfhst';
-        $('[data-lib-credit]').textContent = LIBS[key].credit;
-        if (indexes[key]) return search();
-        $('[data-lib-info]').textContent = 'Loading ' + LIBS[key].label + '…';
-        fetch(LIBS[key].index).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-            .then(function (d) { indexes[key] = LIBS[key].parse(d); search(); })
-            .catch(function () { $('[data-lib-info]').textContent = 'Could not load ' + LIBS[key].label + '. Check the connection and try again.'; });
+        var isLogo = key === 'logo';
+        $('[data-logo-panel]').hidden = !isLogo;
+        $('[data-lib-search]').hidden = isLogo;
+        $('[data-browse-wrap]').hidden = isLogo;
+        $('[data-variant]').hidden = key !== 'selfhst' && key !== 'all';
+        $('[data-lib-credit]').textContent = key === 'all' ? 'Dashboard Icons, selfh.st Icons and Simple Icons (jsDelivr).'
+            : isLogo ? 'Logos are trademarks of their owners.' : LIBS[key].credit;
+        if (isLogo) { renderLogoRecent(); return; }
+        var keys = key === 'all' ? SOURCE_KEYS : [key];
+        if (keys.every(function (k) { return indexes[k]; })) return search();
+        $('[data-lib-info]').textContent = 'Loading ' + (key === 'all' ? 'all icon libraries' : LIBS[key].label) + '…';
+        $('[data-results]').textContent = '';
+        Promise.all(keys.map(loadIndex)).then(search)
+            .catch(function () { $('[data-lib-info]').textContent = 'Could not load the icons. Check the connection and try again.'; });
     }
+    function currentList() {
+        if (lib === 'all') return SOURCE_KEYS.reduce(function (a, k) { return a.concat(indexes[k] || []); }, []);
+        return indexes[lib];
+    }
+    var browseAll = false, pending = [], shown = 0, moreObserver = null;
     function search() {
-        var list = indexes[lib];
+        if (lib === 'logo') return;
+        var list = currentList();
         if (!list) return;
         var q = $('[data-query]').value.trim().toLowerCase().replace(/\s+/g, ' '), qc = q.replace(/[\s_-]/g, '');
         var hits;
         var suggestedCount = 0, recentCount = 0;
         if (!q) {
-            var byId = {}; list.forEach(function (i) { byId[i.id] = i; });
+            var byId = {}; list.forEach(function (i) { if (!byId[i.id]) byId[i.id] = i; }); // first library wins
             // icons matching this book's name and tags first, then popular homelab icons
             var mine = [];
             (CFG.keywords || []).forEach(function (k) {
@@ -1194,7 +1236,8 @@
                     if ((id === kc || id.indexOf(kc) === 0 || (kc.length >= 5 && id.indexOf(kc) > -1)) && mine.indexOf(i) < 0 && mine.length < 18) mine.push(i);
                 });
             });
-            var recent = recentIcons().filter(function (r) { return r.lib === lib; }).map(function (r) { return byId[r.item.id]; }).filter(Boolean).slice(0, 8);
+            var recent = recentIcons().filter(function (r) { return lib === 'all' || r.lib === lib; })
+                .map(function (r) { return list.filter(function (i) { return i.lib === r.lib && i.id === r.item.id; })[0]; }).filter(Boolean).slice(0, 8);
             recentCount = recent.length;
             mine = mine.filter(function (i) { return recent.indexOf(i) < 0; });
             suggestedCount = mine.length;
@@ -1205,37 +1248,114 @@
                 return hay.indexOf(q) > -1 || hay.replace(/[\s_-]/g, '').indexOf(qc) > -1;
             }).sort(function (a, b) { return (a.id.indexOf(qc) === 0 ? 0 : 1) - (b.id.indexOf(qc) === 0 ? 0 : 1) || a.id.length - b.id.length; });
         }
-        $('[data-lib-info]').textContent = !q ? [recentCount ? 'Recently used' : '', suggestedCount ? 'suggested for this ' + CFG.typeLabel : '', 'popular homelab icons']
-                .filter(Boolean).join(', ').replace(/^./, function (c) { return c.toUpperCase(); }) + '. Search all ' + list.length.toLocaleString() + '.'
-            : hits.length ? (hits.length > 96 ? 'Showing 96 of ' + hits.length.toLocaleString() + ' matches' : hits.length + (hits.length === 1 ? ' match' : ' matches'))
-            : 'No icons match “' + q + '”. Try another name, or upload your own.';
+        if (browseAll && !q) {
+            // every icon, A to Z, loaded as you scroll
+            hits = list.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+            recentCount = suggestedCount = 0;
+        }
+        var limit = browseAll ? Infinity : 96;
+        $('[data-lib-info]').textContent = browseAll && !q ? 'All ' + hits.length.toLocaleString() + ' icons, A to Z. Scroll for more.'
+            : !q ? [recentCount ? 'Recently used' : '', suggestedCount ? 'suggested for this ' + CFG.typeLabel : '', 'popular homelab icons']
+                .filter(Boolean).join(', ').replace(/^./, function (c) { return c.toUpperCase(); }) + '. Search all ' + list.length.toLocaleString() + ', or tick Show all icons.'
+            : hits.length ? (hits.length > limit ? 'Showing 96 of ' + hits.length.toLocaleString() + ' matches. Tick Show all icons to see every match.' : hits.length.toLocaleString() + (hits.length === 1 ? ' match' : ' matches'))
+            : 'No icons match “' + q + '”. Try another name, Logo from website, or upload your own.';
         var box = $('[data-results]');
         box.textContent = '';
-        hits.slice(0, 96).forEach(function (item, idx) {
-            var L = LIBS[lib], img = el('img', { loading: 'lazy', alt: '', src: L.url(item, variant) });
-            img.onerror = function () { img.onerror = null; img.src = L.fallback(item); };
-            var isRecent = !q && idx < recentCount, sugg = !q && !isRecent && idx < recentCount + suggestedCount;
-            box.appendChild(el('button', { type: 'button', class: 'cbld-result' + (sugg ? ' suggested' : '') + (isRecent ? ' recent' : ''),
-                title: item.name + (isRecent ? ' (recently used)' : sugg ? ' (suggested)' : ''), 'aria-label': item.name, onclick: function () { useIcon(item); } },
-                [img, el('span', { text: item.name })]));
+        if (moreObserver) { moreObserver.disconnect(); moreObserver = null; }
+        pending = hits.slice(0, limit).map(function (item, idx) {
+            return { item: item, recent: !q && !browseAll && idx < recentCount, sugg: !q && !browseAll && idx >= recentCount && idx < recentCount + suggestedCount };
         });
+        shown = 0;
+        renderMore();
     }
+    // Render results in batches; a sentinel at the end loads the next batch when it scrolls into view
+    function renderMore() {
+        var box = $('[data-results]'), batch = pending.slice(shown, shown + 150);
+        var old = $('.cbld-more', box); if (old) old.remove();
+        batch.forEach(function (r) { box.appendChild(resultButton(r.item, r.recent, r.sugg)); });
+        shown += batch.length;
+        if (shown < pending.length) {
+            var more = el('button', { type: 'button', class: 'cbld-more', text: 'Show more (' + (pending.length - shown).toLocaleString() + ' left)', onclick: renderMore });
+            box.appendChild(more);
+            if ('IntersectionObserver' in window) {
+                moreObserver = moreObserver || new IntersectionObserver(function (entries) { if (entries.some(function (e) { return e.isIntersecting; })) renderMore(); }, { root: box, rootMargin: '200px' });
+                moreObserver.observe(more);
+            }
+        }
+    }
+    // Backup for the observer: load more when scrolled near the bottom
+    $('[data-results]').addEventListener('scroll', function () {
+        var b = this;
+        if (shown < pending.length && b.scrollTop + b.clientHeight > b.scrollHeight - 300) renderMore();
+    }, { passive: true });
+    function resultButton(item, isRecent, sugg) {
+        var L = LIBS[item.lib || lib], thumb;
+        if (item.lib === 'simple') {
+            // Simple Icons are single-colour SVGs: show them in the brand's colour
+            thumb = el('span', { class: 'cbld-mask', style: '--m:url(' + L.url(item) + ');background-color:#' + (item.hex || '888') });
+        } else {
+            thumb = el('img', { loading: 'lazy', alt: '', src: L.url(item, variant) });
+            thumb.onerror = function () { thumb.onerror = null; thumb.src = L.fallback(item); };
+        }
+        var srcName = lib === 'all' ? ' · ' + L.label : '';
+        return el('button', { type: 'button', class: 'cbld-result' + (sugg ? ' suggested' : '') + (isRecent ? ' recent' : ''),
+            title: item.name + srcName + (isRecent ? ' (recently used)' : sugg ? ' (suggested)' : ''), 'aria-label': item.name, onclick: function () { useIcon(item); } },
+            [thumb, el('span', { text: item.name })]);
+    }
+    $('[data-browse-all]').addEventListener('change', function (e) { browseAll = e.target.checked; search(); });
+
+    /* ---------- Logo from website ---------- */
+    var LOGO_RECENT = 'cbld:logos';
+    function renderLogoRecent() {
+        var picks = $('[data-logo-picks]');
+        picks.textContent = '';
+        var recent = []; try { recent = JSON.parse(localStorage.getItem(LOGO_RECENT) || '[]'); } catch (e) {}
+        var seen = {};
+        recent.concat(LOGO_PICKS).forEach(function (p) {
+            if (seen[p[1]]) return; seen[p[1]] = true;
+            picks.appendChild(el('button', { type: 'button', class: 'cbld-chip', title: p[1], onclick: function () { getLogo(p[1], p[0]); } }, [p[0]]));
+        });
+        $('[data-lib-info]').textContent = '';
+        $('[data-results]').textContent = '';
+    }
+    function getLogo(domain, name) {
+        domain = String(domain || '').trim();
+        if (!domain) return;
+        var url = CFG.logoUrl + '?domain=' + encodeURIComponent(domain);
+        status('Fetching the logo for ' + domain + '…');
+        fetch(url, { credentials: 'same-origin' }).then(function (r) {
+            if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.message || 'No logo found for ' + domain); });
+            var label = name || domain.replace(/^www\./, '').split('.')[0].replace(/^./, function (c) { return c.toUpperCase(); });
+            try {
+                var recent = JSON.parse(localStorage.getItem(LOGO_RECENT) || '[]').filter(function (p) { return p[1] !== domain; });
+                recent.unshift([label, domain]);
+                localStorage.setItem(LOGO_RECENT, JSON.stringify(recent.slice(0, 12)));
+            } catch (e) {}
+            status('');
+            var s2 = selected();
+            if (s2 && s2.type === 'image') { s2.src = url; s2.fallback = null; s2.lib = 'logo'; s2.name = label; s2.tint = false; s2.fitOnLoad = true; commit(); refreshAll(); }
+            else addLayer(newImage(url, label, { lib: 'logo' }));
+        }).catch(function (err) { status(err.message, 'neg'); });
+    }
+    $('[data-logo-form]').addEventListener('submit', function (e) { e.preventDefault(); getLogo($('[data-logo-domain]').value); });
     var RECENT_KEY = 'cbld:recent';
     function recentIcons() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (e) { return []; } }
     function remember(item) {
-        var list = recentIcons().filter(function (r) { return !(r.lib === lib && r.item.id === item.id); });
-        list.unshift({ lib: lib, item: item });
+        var key = item.lib || lib;
+        var list = recentIcons().filter(function (r) { return !(r.lib === key && r.item.id === item.id); });
+        list.unshift({ lib: key, item: item });
         try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 12))); } catch (e) {}
     }
     function useIcon(item) {
         remember(item);
-        var L = LIBS[lib], src = L.url(item, variant), s = selected();
+        var key = item.lib || lib, L = LIBS[key], src = L.url(item, variant), s = selected();
+        var brand = key === 'simple' ? { tint: true, tintColor: '#' + (item.hex || 'ffffff') } : { tint: false };
         if (s && s.type === 'image') {
-            s.src = src; s.fallback = L.fallback(item); s.lib = lib; s.libId = item.id; s.name = item.name; s.fitOnLoad = true;
+            Object.assign(s, { src: src, fallback: L.fallback(item), lib: key, libId: item.id, name: item.name, fitOnLoad: true }, brand);
             var keep = Math.max(s.w, s.h); s.w = s.h = keep;
             commit(); refreshAll();
         } else {
-            addLayer(newImage(src, item.name, { fallback: L.fallback(item), lib: lib, libId: item.id }));
+            addLayer(Object.assign(newImage(src, item.name, { fallback: L.fallback(item), lib: key, libId: item.id }), brand));
         }
     }
     $$('[data-lib]').forEach(function (b) { b.addEventListener('click', function () { openLib(b.dataset.lib); }); });
@@ -1470,6 +1590,11 @@
                 s.className = 'cbld-status text-small text-pos';
                 s.textContent = 'Cover saved. ';
                 s.appendChild(el('a', { href: j.url, text: 'View ' + (CFG.type === 'book' ? 'book' : 'shelf') }));
+                if (CFG.next) {
+                    s.appendChild(document.createTextNode(' · Next without a cover: '));
+                    s.appendChild(el('a', { href: CFG.next.url, text: CFG.next.name }));
+                    s.appendChild(document.createTextNode(' (' + CFG.next.left + ' left)'));
+                }
                 var cur = $('[data-current]');
                 if (cur && j.cover) cur.replaceWith(el('img', { src: j.cover + '?v=' + Date.now(), alt: 'Current cover', 'data-current': '' }));
             }).catch(function (err) { btn.disabled = false; status('Could not save the cover: ' + err.message, 'neg'); });
@@ -1496,5 +1621,17 @@
     refreshAll();
     showTab('add');
     openLib('dashboard');
+    if (CFG.next) {
+        status('Working through ' + CFG.typeLabel + 's without a cover. ');
+        $('[data-status]').appendChild(el('a', { href: CFG.next.url, text: 'Skip to ' + CFG.next.name }));
+    }
+    if (CFG.preselect && CFG.preselect.length && $('[data-bulk]')) {
+        var want = CFG.preselect.map(String), n = 0;
+        $$('[data-bulk-list] input[type="checkbox"]').forEach(function (c) { if (want.indexOf(c.value) > -1) { c.checked = true; n++; } });
+        $('[data-bulk-list]').dispatchEvent(new Event('change'));
+        $('[data-bulk]').open = true;
+        showTab('templates');
+        status('Design this cover, then use “Apply to ' + n + '” in the Templates tab to give the other ' + n + ' the same design.');
+    }
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(render);
 })();
