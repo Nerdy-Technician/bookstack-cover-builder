@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+
+- **Multi-select**: Shift-click, or drag a box on empty space, to select several layers. Move them together,
+  align them to each other or to the cover, space them evenly, set opacity, duplicate, copy or delete.
+  Ctrl+A selects everything.
+- **Edit text on the cover**: double-click text (or press Enter) to type in place.
+- **Live previews** of how the cover will look as a book card and as the square list thumbnail.
+- **Image adjustments**: brightness, contrast, saturation and invert.
+- **Smarter snapping**: edges and centres snap to other layers, the cover margins and the thumbnail area.
+  Alignment, snapping and box selection use the visible width of text.
+- **Recently used icons** appear first in the icon library.
+- **Rename layers** by double-clicking their name.
+- **Keyboard shortcuts** list (the Shortcuts button, or press ?).
+
 ## 1.1.0
 
 - The editable design is saved with the cover, so **Redesign** reopens your layers from any browser.

@@ -9,14 +9,19 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
 ## Features
 
 - **Layer editor**: icons, uploaded images, text, shapes and emoji. Drag to move, corner handles to
-  resize, top handle to rotate. Snapping guides for the centre, the square thumbnail area and other layers.
-- **Layers panel**: reorder, hide, lock, duplicate, delete, and copy/paste between covers.
+  resize, top handle to rotate. Edges and centres snap to other layers, the cover margins and the square thumbnail area.
+- **Multi-select**: Shift-click or drag a box to select several layers, then move, align, space evenly,
+  duplicate, copy or delete them together.
+- **Edit text on the cover**: double-click text to type in place.
+- **Live previews** of the cover as a book card and as the square list thumbnail.
+- **Layers panel**: reorder, hide, lock, rename, duplicate, delete, and copy/paste between covers.
 - **Align** layers to the cover's edges or centre in one click.
 - **Icon libraries**: about 4,800 [Dashboard Icons](https://github.com/homarr-labs/dashboard-icons) and
   3,200 [selfh.st Icons](https://github.com/selfhst/icons) (with light/dark variants), searchable by name.
-  Icons matching the book's name and tags are suggested first.
+  Recently used icons and icons matching the book's name and tags are shown first.
 - **Your own images**: upload or drag a PNG, JPG, WebP, SVG or GIF onto the canvas, as a layer or as a
-  background photo (with darken and blur). Round the corners or crop to a circle, and flip.
+  background photo (with darken and blur). Round the corners or crop to a circle, flip, and adjust
+  brightness, contrast, saturation or invert.
 - **Text**: nine fonts, weight, size, alignment, colour (or automatic contrast), letter spacing, line height,
   uppercase, outline, and a highlight box or pill.
 - **Shapes**: rectangle, rounded rectangle, circle, pill and line with fill, opacity and border.
@@ -27,7 +32,8 @@ It's a BookStack **theme module**, so it installs with one command and doesn't m
 - **Use a design on other books or shelves**: tick the ones you want (same-shelf books are listed first) and
   each gets its own name and, optionally, its own emoji.
 - **Designs are saved with the cover**, so Redesign reopens the layers from any browser.
-- **Undo and redo** (Ctrl+Z / Ctrl+Shift+Z), keyboard nudging, Delete, Ctrl+D to duplicate, Ctrl+C / Ctrl+V.
+- **Undo and redo** (Ctrl+Z / Ctrl+Shift+Z), keyboard nudging, Delete, Ctrl+D to duplicate, Ctrl+C / Ctrl+V,
+  Ctrl+A. Press ? in the editor for the full list.
 - **Save as cover** through BookStack's own cover handling (it appears in the audit log like any edit),
   or **Download PNG**.
 - A preview of the square crop BookStack uses in book lists, so key details stay visible.
@@ -55,13 +61,13 @@ in the LinuxServer.io image).
 ### 2. Install the module
 
 ```bash
-php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.1.0.zip
+php artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.2.0.zip
 ```
 
 With Docker, run it inside the container, for example:
 
 ```bash
-docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.1.0.zip
+docker exec -it bookstack php /app/www/artisan bookstack:install-module https://github.com/Nerdy-Technician/bookstack-cover-builder/archive/refs/tags/v1.2.0.zip
 ```
 
 Or copy this repository's files into `themes/<your theme>/modules/cover-builder/` by hand.

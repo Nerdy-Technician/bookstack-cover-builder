@@ -22,6 +22,7 @@
             <h1 class="list-heading mb-none">Cover builder</h1>
         </div>
         <div class="cbld-toolbar" role="toolbar" aria-label="Editor actions">
+            <button type="button" class="button outline" data-act="shortcuts" title="Keyboard shortcuts (?)">Shortcuts</button>
             <button type="button" class="button outline" data-act="undo" title="Undo (Ctrl+Z)">Undo</button>
             <button type="button" class="button outline" data-act="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
             <button type="button" class="button outline" data-act="download">Download PNG</button>
@@ -40,7 +41,19 @@
                 <div class="cbld-stage-tools">
                     <label class="cbld-check"><input type="checkbox" data-opt="crop"> Show square thumbnail area</label>
                     <label class="cbld-check"><input type="checkbox" data-opt="snap" checked> Snap to guides</label>
-                    <span class="text-small text-muted cbld-hint">Drag to move. Corners resize, the top handle rotates. Hold Shift to keep proportions.</span>
+                    <span class="text-small text-muted cbld-hint">Drag to move, or drag a box to select several. Double-click text to edit it.</span>
+                </div>
+            </div>
+
+            <div class="cbld-previews card" aria-label="How the cover will look">
+                <div class="cbld-preview-card">
+                    <canvas width="480" height="240" data-preview="card" aria-hidden="true"></canvas>
+                    <div class="cbld-preview-body"><strong>{{ $entity->name }}</strong><span></span><span></span></div>
+                    <span class="text-small text-muted">Book card</span>
+                </div>
+                <div class="cbld-preview-list">
+                    <div class="cbld-preview-row"><canvas width="128" height="128" data-preview="square" aria-hidden="true"></canvas><span><strong>{{ $entity->name }}</strong><span></span></span></div>
+                    <span class="text-small text-muted">List thumbnail (square crop)</span>
                 </div>
             </div>
 
@@ -145,6 +158,28 @@
         </aside>
     </div>
 </div>
+
+<dialog class="cbld-dialog" data-shortcuts aria-label="Keyboard shortcuts">
+    <form method="dialog">
+        <h3>Keyboard shortcuts</h3>
+        <dl>
+            <div><dt>Click, Shift-click</dt><dd>Select, add to selection</dd></div>
+            <div><dt>Drag on empty space</dt><dd>Select everything in the box</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>A</kbd></dt><dd>Select all</dd></div>
+            <div><dt>Arrow keys</dt><dd>Nudge 1px (Shift: 10px)</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>Z</kbd></dt><dd>Undo / redo</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>Ctrl</kbd> <kbd>V</kbd></dt><dd>Copy / paste layers (also between covers)</dd></div>
+            <div><dt><kbd>Ctrl</kbd> <kbd>D</kbd></dt><dd>Duplicate</dd></div>
+            <div><dt><kbd>Delete</kbd></dt><dd>Delete selected</dd></div>
+            <div><dt><kbd>[</kbd> / <kbd>]</kbd></dt><dd>Send backward / bring forward</dd></div>
+            <div><dt>Double-click text, or <kbd>Enter</kbd></dt><dd>Edit text on the cover</dd></div>
+            <div><dt>Shift while resizing</dt><dd>Keep proportions (text: scale size)</dd></div>
+            <div><dt>Alt while dragging</dt><dd>Don't snap</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Deselect, or finish editing text</dd></div>
+        </dl>
+        <button class="button" value="close">Close</button>
+    </form>
+</dialog>
 
 <script type="application/json" id="cbld-config">{!! json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP) !!}</script>
 <style>{!! cbld_asset('editor.css') !!}</style>
