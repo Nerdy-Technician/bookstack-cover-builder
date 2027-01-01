@@ -1,0 +1,61 @@
+name: Release
+
+# Push a tag like v1.5.0 and this builds the module zip and publishes (or updates) the release.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build, e.g. v1.5.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check the tag matches the module version
+        run: bash scripts/check-module.sh "$TAG"
+
+      - name: Build module zip
+        run: |
+          zip_name="cover-builder-$TAG.zip"
+          git archive --format=zip --prefix=cover-builder/ -o "$zip_name" HEAD \
+            bookstack-module.json functions.php views assets LICENSE README.md CHANGELOG.md
+          unzip -l "$zip_name"
+          echo "ZIP=$zip_name" >> "$GITHUB_ENV"
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          version="${TAG#v}"
+          awk -v v="## $version" '$0 == v {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          {
+            echo
+            echo '**Install or update**'
+            echo '```bash'
+            echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/install.sh | bash"
+            echo '```'
+            echo 'or'
+            echo '```bash'
+            echo "php artisan bookstack:install-module https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${ZIP}"
+            echo '```'
+          } >> notes.md
+          cat notes.md
+
+      - name: Publish release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --title "Cover Builder $TAG" --notes-file notes.md
+          fi

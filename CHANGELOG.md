@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+
+- **Installer** (`install.sh`): finds BookStack in Docker containers and bare-metal folders, lets you pick one,
+  several or all, enables a theme if needed, and installs or updates the module with BookStack's own command.
+  Backs up the previous copy, and supports `--dry-run`, `--yes`, `--version`, `--zip` and `--uninstall`.
+- **GitHub Actions**: CI (PHP syntax on 8.2-8.4, JavaScript syntax, manifest and changelog check, ShellCheck,
+  secret scan) and an automatic release that builds `cover-builder-vX.Y.Z.zip` from a version tag.
+- **README** rewritten: quick start, feature overview, install options, update and uninstall, privacy and
+  security, troubleshooting and development notes.
+
 ## 1.4.3
 
 - Covers page: the selection checkbox now sits beside each name instead of on the cover, so it never hides
